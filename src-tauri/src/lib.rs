@@ -1095,10 +1095,17 @@ pub fn run() {
 
     // Tauri requires single-instance to be the first plugin when it forwards
     // secondary-process deep-link arguments into the primary process.
+    // Debug builds may opt out so two test profiles (each with its own
+    // RATSPEAK_DATA_DIR) can run side by side on one machine.
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
-    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
-        show_main_window(app);
-    }));
+    let builder =
+        if cfg!(debug_assertions) && std::env::var_os("RATSPEAK_ALLOW_SECOND_INSTANCE").is_some() {
+            builder
+        } else {
+            builder.plugin(tauri_plugin_single_instance::init(|app, _argv, _cwd| {
+                show_main_window(app);
+            }))
+        };
 
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
