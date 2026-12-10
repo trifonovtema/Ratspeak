@@ -12,6 +12,7 @@
 		1790D148B2BA41781B6BAC8E /* AVFAudio.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 7914A6377DBE88D26C76F5EC /* AVFAudio.framework */; };
 		2E0F5B881FADDBAB4BB805C6 /* assets in Resources */ = {isa = PBXBuildFile; fileRef = 2E9BF6B30D57306E023AF667 /* assets */; };
 		3AFECF06DB3749B719B25A9F /* MetalKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = C1D65839F75EF5BD851F181C /* MetalKit.framework */; };
+		93C3F9E6985C68419E3D0BB8 /* Photos.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 0C9F6DD910178957929BAB6D /* Photos.framework */; };
 		3C69065B8E97EFD9386FC636 /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 7FCB0EE758931AA0239C1C7A /* LaunchScreen.storyboard */; };
 		3CE461FDA76AB792DA3F1DDF /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 9CCB26DE2A3C7D1976D8B80A /* Assets.xcassets */; };
 		56CB87DE81919C6392A45B47 /* UIKit.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 75C65A680D786481FE105B96 /* UIKit.framework */; };
@@ -45,6 +46,7 @@
 		B080072DC109BB3FF77063B6 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		B8C9CE60798EA62A840BDD55 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
 		C1D65839F75EF5BD851F181C /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
+		0C9F6DD910178957929BAB6D /* Photos.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Photos.framework; path = System/Library/Frameworks/Photos.framework; sourceTree = SDKROOT; };
 		CEF9A030F51E35C31DE6F180 /* paths.rs */ = {isa = PBXFileReference; path = paths.rs; sourceTree = "<group>"; };
 		E3E4819C932708665B9470C1 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		E8738DFE9AC232CFFBA9F4D6 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
@@ -62,6 +64,7 @@
 				8B8DCEACFDBAED3012F5CDE9 /* CoreGraphics.framework in Frameworks */,
 				8612DFB69562FAA3FBBF9545 /* Metal.framework in Frameworks */,
 				3AFECF06DB3749B719B25A9F /* MetalKit.framework in Frameworks */,
+				93C3F9E6985C68419E3D0BB8 /* Photos.framework in Frameworks */,
 				7B1AA157FB5BCA88D2BF5D46 /* QuartzCore.framework in Frameworks */,
 				B3C47F4975300869405BE078 /* Security.framework in Frameworks */,
 				56CB87DE81919C6392A45B47 /* UIKit.framework in Frameworks */,
@@ -123,6 +126,7 @@
 				8A62DE8120B0F8E5EE6C74A4 /* libapp.a */,
 				45BBA91CDD9674470E0F1DD0 /* Metal.framework */,
 				C1D65839F75EF5BD851F181C /* MetalKit.framework */,
+				0C9F6DD910178957929BAB6D /* Photos.framework */,
 				9A05A8D3A03FAC7FAFC23A88 /* QuartzCore.framework */,
 				E3E4819C932708665B9470C1 /* Security.framework */,
 				75C65A680D786481FE105B96 /* UIKit.framework */,

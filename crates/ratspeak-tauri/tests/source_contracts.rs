@@ -6760,6 +6760,21 @@ fn ios_project_model_owns_app_store_info_declarations() {
             "generated Info.plist must contain {mode}"
         );
     }
+
+    // The Rust library is a static archive: frameworks it calls into by
+    // class name (Save to Photos) load only when the app target links them.
+    let pbx = read_source(root.join("src-tauri/gen/apple/ratspeak.xcodeproj/project.pbxproj"))
+        .expect("generated Xcode project");
+    for framework in ["Photos.framework"] {
+        assert!(
+            project.contains(&format!("- sdk: {framework}")),
+            "project.yml must link {framework}"
+        );
+        assert!(
+            pbx.contains(&format!("/* {framework} in Frameworks */,")),
+            "the Xcode project must link {framework}"
+        );
+    }
 }
 
 #[test]
