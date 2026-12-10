@@ -27,7 +27,6 @@ function runTimer(ms) {
     due.forEach(function(t) { t.ran = true; t.fn(); });
 }
 var window = {
-    __RS_TEST_HOOKS__: {},
     __TAURI_INTERNALS__: {
         convertFileSrc: function(p, protocol) { return protocol + '://localhost/' + encodeURIComponent(p); }
     }
@@ -55,9 +54,21 @@ var context = {
     Math: Math, Date: Date, Promise: Promise, Float64Array: Float64Array,
     Object: Object, Array: Array, String: String, Error: Error
 };
+// The page keeps these private; the test copy hands them out just before the
+// module's closing line.
+var CLOSING = '    if (document.readyState === \'loading\') document.addEventListener(\'DOMContentLoaded\', addSettingsGroup);';
+assert.strictEqual(source.split(CLOSING).length, 2, 'map_view.js ends as the test expects');
+var exposed = source.replace(CLOSING, [
+    '    window.__mapViewForTests = {',
+    '        setCanvas: function(el) { _canvas = el; },',
+    '        worldGeoJson: worldGeoJson, tilesInBounds: tilesInBounds, tileCount: tileCount,',
+    '        tileSrc: tileSrc, geoError: geoError, locateMe: locateMe, everyLabel: everyLabel',
+    '    };',
+    CLOSING
+].join('\n'));
 vm.createContext(context);
-vm.runInContext(source, context, { filename: 'map_view.js' });
-var map = window.__RS_TEST_HOOKS__.mapView;
+vm.runInContext(exposed, context, { filename: 'map_view.js' });
+var map = window.__mapViewForTests;
 assert(map, 'map view exposes its test hooks');
 
 

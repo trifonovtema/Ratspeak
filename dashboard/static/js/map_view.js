@@ -1564,19 +1564,6 @@
         return Promise.resolve();
     };
 
-    // scripts/dashboard/test_map_view.js reaches the pure parts through this.
-    if (window.__RS_TEST_HOOKS__) {
-        window.__RS_TEST_HOOKS__.mapView = {
-            setCanvas: function(el) { _canvas = el; },
-            worldGeoJson: worldGeoJson,
-            tilesInBounds: tilesInBounds,
-            tileCount: tileCount,
-            tileSrc: tileSrc,
-            geoError: geoError,
-            locateMe: locateMe,
-            everyLabel: everyLabel
-        };
-    }
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addSettingsGroup);
     else addSettingsGroup();
 })();
