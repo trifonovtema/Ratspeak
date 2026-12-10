@@ -78,7 +78,5 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
-	<key>NSLocationUsageDescription</key>
-	<string>Ratspeak uses your location only when you share it with a contact or show it on the map.</string>
 </dict>
 </plist>
