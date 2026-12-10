@@ -79,7 +79,6 @@ async fn snapshot(state: &AppState, identity_id: String) -> AppResult<Value> {
     Ok(json!({
         "locations": locations.map_err(location_db_error)?,
         "shares": shares.map_err(location_db_error)?,
-        "own_fix": location::own_fix(),
     }))
 }
 

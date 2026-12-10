@@ -53,6 +53,10 @@ impl NativeSetupLinkInbox {
             return false;
         }
         *pending = Some(latest);
+        tracing::debug!(
+            reason = "native_setup_link_accepted",
+            "accepted a native setup link"
+        );
         true
     }
 
@@ -96,7 +100,11 @@ pub(crate) fn peek_native_setup_link(inbox: State<'_, NativeSetupLinkInbox>) -> 
     let uri = crate::android_lifecycle::with_presentation_owner(None, |_| inbox.peek()).flatten();
     #[cfg(not(target_os = "android"))]
     let uri = inbox.peek();
-    tracing::debug!(pending = uri.is_some(), "setup link peek");
+    tracing::debug!(
+        pending = uri.is_some(),
+        reason = "native_setup_link_peeked",
+        "peeked the native setup link"
+    );
     NativeSetupLink { uri }
 }
 

@@ -31,6 +31,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::State;
 
+use crate::commands::shared::unix_now;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
@@ -529,12 +530,6 @@ fn new_region_id(areas: &[Area]) -> String {
         }
         n += 1;
     }
-}
-
-fn unix_now() -> u64 {
-    SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs())
 }
 
 /// A region's name, trimmed; the error is for the person.

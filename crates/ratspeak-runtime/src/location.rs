@@ -19,6 +19,8 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::db;
+
 /// Sensor id of the time sensor in a telemetry map.
 const SENSOR_TIME: u64 = 0x01;
 /// Sensor id of the location sensor in a telemetry map.
@@ -239,6 +241,12 @@ pub fn decode_telemetry(packed: &[u8]) -> Option<LocationFix> {
 pub const CONTACT_LOCATION_EVENT: &str = "contact_location_update";
 /// Event the frontend listens to when our own shares change.
 pub const LOCATION_SHARES_EVENT: &str = "location_shares_update";
+
+// What sharing keeps in memory (our fix, what each contact last got, the
+// sends in flight) lives in these statics rather than in `AppState`, so the
+// fork adds no fields to upstream's state. Nothing here is written to disk;
+// a factory reset clears it with `forget_all_locations`, and turning the
+// Map page off with the per-share `forget_*` calls.
 
 /// This device's latest fix. Kept in memory only: it is never written to
 /// disk, and it is lost when the app quits.
@@ -517,13 +525,13 @@ pub fn message_location(msg: &lxmf_core::message_api::LxMessage) -> Option<Locat
 /// The caller must only pass fixes from messages whose signature was
 /// validated.
 pub async fn store_contact_fix(
-    db_pool: crate::db::db::DbPool,
+    db_pool: db::DbPool,
     fix: LocationFix,
     source_hash: &str,
     identity_id: &str,
 ) -> Option<serde_json::Value> {
     let received_at = unix_now_f64();
-    let location = crate::db::locations::ContactLocation {
+    let location = db::locations::ContactLocation {
         dest_hash: source_hash.to_string(),
         display_name: None,
         latitude: fix.latitude,
@@ -537,8 +545,8 @@ pub async fn store_contact_fix(
     };
     let identity = identity_id.to_string();
     let stored = location.clone();
-    let changed = crate::db::db::spawn_db(db_pool, move |pool| {
-        crate::db::locations::save_contact_location(&pool, &identity, &stored)
+    let changed = db::spawn_db(db_pool, move |pool| {
+        db::locations::save_contact_location(&pool, &identity, &stored)
     })
     .await
     .ok()?;
