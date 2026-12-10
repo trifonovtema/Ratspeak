@@ -301,7 +301,7 @@ fn channels_keep_hubs_live_only_and_wire_bounded_local_history_across_the_produc
 
     assert!(nav_js.contains("var MOBILE_TAB_SLOTS = ['peers', 'message', 'channels', 'more'];"));
     assert!(nav_js.contains(
-        "var MORE_VIEWS = ['contacts', 'identity', 'network', 'activity', 'games', 'settings'];"
+        "var MORE_VIEWS = ['contacts', 'identity', 'network', 'activity', 'games', 'map', 'settings'];"
     ));
     assert!(!nav_js.contains("if (viewId === 'channels') return 'message';"));
     assert!(nav_js.contains("function setMessageUnreadSource"));
@@ -319,7 +319,9 @@ fn channels_keep_hubs_live_only_and_wire_bounded_local_history_across_the_produc
         .collect::<Vec<_>>();
     assert_eq!(
         more,
-        ["contacts", "games", "network", "activity", "settings"]
+        [
+            "contacts", "games", "map", "network", "activity", "settings"
+        ]
     );
     assert!(!index.contains("data-message-mode="));
     assert!(nav_js.contains("item.setAttribute('aria-current', 'page')"));
@@ -4794,7 +4796,10 @@ fn frontend_console_output_is_silent_by_default() {
     collect_files(&root.join("dashboard/static/js"), &mut files);
 
     for path in files {
-        if path.extension().and_then(|e| e.to_str()) != Some("js") {
+        // Third-party libraries in vendor/ ship as published.
+        if path.extension().and_then(|e| e.to_str()) != Some("js")
+            || path.components().any(|c| c.as_os_str() == "vendor")
+        {
             continue;
         }
         let source = read_source(&path).expect("frontend source");
@@ -8117,6 +8122,7 @@ fn contacts_tab_is_first_class_on_desktop_and_shows_full_addresses() {
             "message",
             "channels",
             "games",
+            "map",
             "|",
             "contacts",
             "peers",
@@ -8359,7 +8365,7 @@ fn mobile_tab_swipe_uses_bottom_bar_slots_without_view_slide_animation() {
     let nav = read_source(repo_root().join("dashboard/static/js/nav.js")).expect("nav js");
     assert!(nav.contains("var MOBILE_TAB_SLOTS = ['peers', 'message', 'channels', 'more'];"));
     assert!(nav.contains(
-        "var MORE_VIEWS = ['contacts', 'identity', 'network', 'activity', 'games', 'settings'];"
+        "var MORE_VIEWS = ['contacts', 'identity', 'network', 'activity', 'games', 'map', 'settings'];"
     ));
     assert!(nav.contains("function _mobileTabSlot(viewId)"));
     assert!(nav.contains("function _viewForMobileTabSlot(slot)"));
@@ -12393,4 +12399,44 @@ fn an_announce_too_large_to_relay_is_refused_aloud() {
     assert!(warn.contains("ANNOUNCE_TOO_LARGE_MESSAGE"));
     let events = read("dashboard/static/js/tauri_events.js");
     assert!(events.contains("RS.listen('identity_error', function(data) {"));
+}
+
+/// The Map page is off until turned on in Settings: the setting defaults to
+/// false, and the page, its nav entries, and sharing on resume follow it.
+#[test]
+fn map_page_is_off_until_turned_on_in_settings() {
+    let root = repo_root();
+    let shell = read_source(root.join("src-tauri/src/lib.rs")).expect("Tauri shell");
+    let interfaces = read_source(root.join("crates/ratspeak-tauri/src/commands/interfaces.rs"))
+        .expect("interfaces");
+    let location = read_source(root.join("crates/ratspeak-tauri/src/commands/location.rs"))
+        .expect("location commands");
+    let css = read_source(root.join("dashboard/static/css/11-map.css")).expect("map css");
+    let nav = read_source(root.join("dashboard/static/js/nav.js")).expect("nav js");
+    let map = read_source(root.join("dashboard/static/js/map_view.js")).expect("map js");
+    assert!(shell.contains("ratspeak_tauri::commands::location::set_map_enabled,"));
+    assert!(interfaces.contains(
+        r#"db::get_setting(&p, crate::commands::location::MAP_ENABLED_SETTING)
+            .is_some_and(|value| value == "true")"#
+    ));
+    // Turning the page off ends every share in the backend, and fixes fed in
+    // while it is off are neither kept nor sent.
+    assert!(location.contains("db::locations::stop_all_location_shares(&p)?"));
+    assert!(location.contains(r#"return Ok(json!({ "ok": true, "sent": 0, "sharing": 0 }));"#));
+    // A factory reset forgets the fix and the pending sends kept in memory,
+    // and the app's own feed stops once there is no identity to share for.
+    let system = read_source(root.join("crates/ratspeak-tauri/src/commands/system.rs"))
+        .expect("system commands");
+    let device =
+        read_source(root.join("src-tauri/src/device_location.rs")).expect("device location");
+    assert!(system.contains("ratspeak_runtime::location::forget_all_locations();"));
+    assert!(device.contains(r#"Err(error) => error.code == "conflict","#));
+    assert!(map.contains("RS.listen('identity_reset', forgetSession);"));
+    assert!(css.contains(
+        r#"html:not([data-map="on"]) [data-view="map"], html:not([data-map="on"]) #view-map"#
+    ));
+    assert!(nav.contains(
+        r#"if (normalized === 'map' && document.documentElement.dataset.map !== 'on') return null;"#
+    ));
+    assert!(map.contains("if (!mapOn()) return;"));
 }

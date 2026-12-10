@@ -27,7 +27,12 @@
       "../third_party/lxst-codec2/licenses/upstream-README.md": "third-party/lxst-codec2/licenses/upstream-README.md",
       "../dashboard/static/js/vendor/jsQR.LICENSE.txt": "third-party/jsQR/LICENSE.txt",
       "../dashboard/static/fonts/Outfit.LICENSE.txt": "third-party/fonts/Outfit.LICENSE.txt",
-      "../dashboard/static/fonts/JetBrainsMono.LICENSE.txt": "third-party/fonts/JetBrainsMono.LICENSE.txt"
+      "../dashboard/static/fonts/JetBrainsMono.LICENSE.txt": "third-party/fonts/JetBrainsMono.LICENSE.txt",
+      "../dashboard/static/js/vendor/maplibre-gl.LICENSE.txt": "third-party/maplibre-gl/LICENSE.txt",
+      "../dashboard/static/js/vendor/pmtiles.LICENSE.txt": "third-party/pmtiles/LICENSE.txt",
+      "../dashboard/static/js/vendor/basemaps.LICENSE.txt": "third-party/protomaps-basemaps/LICENSE.txt",
+      "../dashboard/static/data/map/fonts/OFL.txt": "third-party/fonts/NotoSans.OFL.txt",
+      "../dashboard/static/data/map/sprites/LICENSE.md": "third-party/protomaps-basemaps/sprites-LICENSE.md"
     },
     "icon": [
       "icons/32x32.png",
@@ -123,7 +128,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://data.source.coop rsmap: http://rsmap.localhost https://rsmap.localhost; img-src 'self' data: blob: rsmap: http://rsmap.localhost https://rsmap.localhost; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
     }
   }
 }

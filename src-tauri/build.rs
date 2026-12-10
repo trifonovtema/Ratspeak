@@ -57,6 +57,7 @@ fn build_dashboard_css() {
         "10-views.css",
         "10-network-settings.css",
         "11-games.css",
+        "11-map.css",
         "12-animations.css",
         "13-responsive.css",
     ];

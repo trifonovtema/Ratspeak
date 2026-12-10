@@ -20,7 +20,7 @@ var responsiveCss = fs.readFileSync(path.join(dashboardRoot, 'static', 'css', '1
 
 assert(navSource.includes("var MOBILE_TAB_SLOTS = ['peers', 'message', 'channels', 'more'];"),
     'mobile swipes must traverse the four visible bottom-bar destinations');
-assert(navSource.includes("var MORE_VIEWS = ['contacts', 'identity', 'network', 'activity', 'games', 'settings'];"),
+assert(navSource.includes("var MORE_VIEWS = ['contacts', 'identity', 'network', 'activity', 'games', 'map', 'settings'];"),
     'Contacts must route through More after Channels takes its bottom-bar slot');
 assert(!navSource.includes("if (viewId === 'channels') return 'message';"),
     'Channels must own its selected state instead of aliasing Direct Messages');
@@ -173,6 +173,7 @@ assert(drillSwipe.includes('if (_isMobileNavigationBlocked()) return true;'),
     'edge-swipe Back must not navigate beneath an open sheet');
 assert(tabSwipe.includes('if (_isMobileNavigationBlocked()) return true;'),
     'tab swipes must not navigate beneath an open sheet');
+assert(tabSwipe.includes('.map-canvas'), 'panning the map must not switch tabs');
 assert(drillSwipe.includes('if (!isCompactLayout()) return true;'));
 assert(tabSwipe.includes('if (!isCompactLayout()) return true;'));
 assert(navSource.includes("'.bottom-sheet.open, .bottom-sheet-overlay.active, .ui-modal:not([hidden]), .ui-pop, '"),

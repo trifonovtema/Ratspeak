@@ -1753,6 +1753,8 @@ function applyAppSettingsPayload(data) {
     if (data.paper_messages_enabled !== undefined) {
         adoptPaperMessagesFromBackend(data.paper_messages_enabled);
     }
+    // The Map page, its switch and the detailed map live in map_view.js.
+    if (typeof adoptMapSettings === 'function') adoptMapSettings(data);
     var lxmfLimitToggle = document.getElementById('lxmf-limit-1mb-toggle');
     if (lxmfLimitToggle && data.lxmf_limit_1mb !== undefined) {
         lxmfLimitToggle.checked = !!data.lxmf_limit_1mb;

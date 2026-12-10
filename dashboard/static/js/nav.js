@@ -27,12 +27,12 @@ function setMessageUnreadSource(source, count) {
     if (channelsTab) channelsTab.setAttribute('aria-label', 'Channels' + (channels > 0 ? ', ' + channels + ' unread' : ''));
 }
 window.setMessageUnreadSource = setMessageUnreadSource;
-var VIEWS = ['dashboard', 'message', 'channels', 'contacts', 'identity', 'peers', 'network', 'activity', 'games', 'settings'];
+var VIEWS = ['dashboard', 'message', 'channels', 'contacts', 'identity', 'peers', 'network', 'activity', 'games', 'map', 'settings'];
 
 // Tab-bar destinations use replaceState; MORE_VIEWS live in the More sheet.
-var TAB_VIEWS = ['peers', 'message', 'channels', 'contacts', 'identity', 'network', 'activity', 'games', 'settings'];
+var TAB_VIEWS = ['peers', 'message', 'channels', 'contacts', 'identity', 'network', 'activity', 'games', 'map', 'settings'];
 var PRIMARY_TAB_VIEWS = ['peers', 'message', 'channels'];
-var MORE_VIEWS = ['contacts', 'identity', 'network', 'activity', 'games', 'settings'];
+var MORE_VIEWS = ['contacts', 'identity', 'network', 'activity', 'games', 'map', 'settings'];
 var MOBILE_TAB_SLOTS = ['peers', 'message', 'channels', 'more'];
 var DEFAULT_MORE_VIEW = 'identity';
 var _lastMoreView = DEFAULT_MORE_VIEW;
@@ -134,6 +134,8 @@ function _normalizeViewId(viewId) {
 
 function _viewForNavigationSurface(viewId) {
     var normalized = _normalizeViewId(viewId);
+    // The Map page is off until turned on in Settings.
+    if (normalized === 'map' && document.documentElement.dataset.map !== 'on') return null;
     if (normalized === 'dashboard' &&
         typeof appUsesMobileNavigation === 'function' &&
         appUsesMobileNavigation()) {
@@ -494,6 +496,10 @@ function switchView(viewId, opts) {
 
 // `dirty`: the view's layout changed while hidden, so it re-measures on entry.
 var VIEW_LIFECYCLE = {
+    map: function() {
+        if (typeof mapViewLoad === 'function') mapViewLoad();
+    },
+
     dashboard: function(dirty) {
         if (typeof renderDashboardRecentMessages === 'function') renderDashboardRecentMessages();
         if (typeof loadConversations === 'function') loadConversations();
@@ -1668,8 +1674,8 @@ function initTabSwipe() {
             if (_viewDetailSwipeActive()) return true;
             if (RS.viewStack && typeof RS.viewStack.depth === 'function' && RS.viewStack.depth() > 1) return true;
             if (MOBILE_TAB_SLOTS.indexOf(_mobileTabSlot(currentView)) === -1) return true;
-            if (e.target.closest('button, a, input, select, .selector-badge')) return true;
-            // Active chat and game sessions own horizontal gestures.
+            if (e.target.closest('button, a, input, select, .selector-badge, .map-canvas')) return true;
+            // Active chat and game sessions, and the map, own horizontal gestures.
             var lxmfLayout = document.querySelector('.lxmf-layout');
             if (lxmfLayout && lxmfLayout.classList.contains('view-chat-detail')) return true;
             var gamesLayout = document.querySelector('.games-layout');

@@ -110,7 +110,12 @@ const tauriConfig = JSON.parse(fs.readFileSync(path.join(dashboard, '..', 'src-t
 [
     ['jsQR 1.4.0', 'static/js/vendor/jsQR.LICENSE.txt', 'third-party/jsQR/LICENSE.txt', 'Apache License'],
     ['Outfit', 'static/fonts/Outfit.LICENSE.txt', 'third-party/fonts/Outfit.LICENSE.txt', 'Copyright 2021 The Outfit Project Authors'],
-    ['JetBrains Mono', 'static/fonts/JetBrainsMono.LICENSE.txt', 'third-party/fonts/JetBrainsMono.LICENSE.txt', 'Copyright 2020 The JetBrains Mono Project Authors']
+    ['JetBrains Mono', 'static/fonts/JetBrainsMono.LICENSE.txt', 'third-party/fonts/JetBrainsMono.LICENSE.txt', 'Copyright 2020 The JetBrains Mono Project Authors'],
+    ['MapLibre GL JS 5.24.1', 'static/js/vendor/maplibre-gl.LICENSE.txt', 'third-party/maplibre-gl/LICENSE.txt', 'MapLibre contributors'],
+    ['PMTiles 4.5.0', 'static/js/vendor/pmtiles.LICENSE.txt', 'third-party/pmtiles/LICENSE.txt', 'Redistribution and use'],
+    ['Protomaps basemaps 5.7.2', 'static/js/vendor/basemaps.LICENSE.txt', 'third-party/protomaps-basemaps/LICENSE.txt', 'Redistribution and use'],
+    ['Protomaps basemaps 5.7.2', 'static/data/map/sprites/LICENSE.md', 'third-party/protomaps-basemaps/sprites-LICENSE.md', 'Copyright (c) 2017 Mapzen'],
+    ['Noto Sans', 'static/data/map/fonts/OFL.txt', 'third-party/fonts/NotoSans.OFL.txt', 'SIL Open Font License']
 ].forEach(([name, file, resource, marker]) => {
     assert(legal.documents.licenses.content.includes('<li>' + name + ', '), 'Licenses must list ' + name);
     assert(fs.readFileSync(path.join(dashboard, file), 'utf8').includes(marker), file + ' must carry its license text');
