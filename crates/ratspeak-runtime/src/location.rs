@@ -301,6 +301,8 @@ struct Retry {
     failures: u32,
     /// When a point last went to the contact's Offline Inbox.
     inbox_at: Option<f64>,
+    /// Points sent to the inbox since the contact was last reached live.
+    inbox_sends: u32,
 }
 
 impl Retry {
@@ -308,6 +310,7 @@ impl Retry {
         at: None,
         failures: 0,
         inbox_at: None,
+        inbox_sends: 0,
     };
 }
 
@@ -328,8 +331,17 @@ const RETRY_BACKOFF_SECS: [f64; 4] = [60.0, 120.0, 240.0, 480.0];
 /// Offline Inbox, to collect when it comes back.
 const INBOX_AFTER_FAILURES: u32 = 2;
 /// At most one point per contact goes to an inbox in this long: every one
-/// stays there until collected, and only the newest is of use.
+/// stays there until collected, and only the newest is of use. The wait
+/// doubles with each point while the contact stays away, up to
+/// [`INBOX_MAX_EVERY_SECS`], so a day away leaves a handful of points, not
+/// one every twenty minutes.
 pub const INBOX_EVERY_SECS: f64 = 20.0 * 60.0;
+pub const INBOX_MAX_EVERY_SECS: f64 = 6.0 * 60.0 * 60.0;
+
+fn inbox_wait(sends: u32) -> f64 {
+    let doubled = INBOX_EVERY_SECS * 2f64.powi(sends.saturating_sub(1).min(16) as i32);
+    doubled.min(INBOX_MAX_EVERY_SECS)
+}
 /// Sends whose outcome never arrives are forgotten after this long.
 const PENDING_MAX_AGE_SECS: f64 = 3_600.0;
 const PENDING_MAX: usize = 256;
@@ -370,7 +382,7 @@ pub fn wants_inbox(identity_id: &str, dest_hash: &str, now: f64) -> bool {
                 retry.failures >= INBOX_AFTER_FAILURES
                     && retry
                         .inbox_at
-                        .is_none_or(|at| now - at >= INBOX_EVERY_SECS || at > now)
+                        .is_none_or(|at| now - at >= inbox_wait(retry.inbox_sends) || at > now)
             })
     })
 }
@@ -392,7 +404,9 @@ pub fn location_send_queued(
             retry.at = None;
         }
         if via_inbox {
-            d.retries.entry(key.clone()).or_insert(Retry::NEW).inbox_at = Some(now);
+            let retry = d.retries.entry(key.clone()).or_insert(Retry::NEW);
+            retry.inbox_at = Some(now);
+            retry.inbox_sends = retry.inbox_sends.saturating_add(1);
         }
         d.pending
             .retain(|_, send| now - send.queued_at < PENDING_MAX_AGE_SECS);
@@ -451,6 +465,7 @@ pub fn location_send_outcome(message_id: &str, step: &str, now: f64) -> bool {
         } else if let Some(retry) = d.retries.get_mut(&key) {
             retry.failures = 0;
             retry.inbox_at = None;
+            retry.inbox_sends = 0;
             if retry.at.is_none() {
                 d.retries.remove(&key);
             }
@@ -824,6 +839,37 @@ mod tests {
         location_send_queued(me, peer, "inbox-5", 1_400.0, false);
         assert!(location_send_outcome("inbox-5", "delivered", 1_401.0));
         assert!(!wants_inbox(me, peer, 9_000.0), "back online: live again");
+        forget_location_delivery(me, peer);
+    }
+
+    // A contact away for a day collects a handful of points, not one every
+    // twenty minutes: each wait doubles, up to six hours.
+    #[test]
+    fn the_inbox_wait_doubles_while_the_contact_stays_away() {
+        assert_eq!(inbox_wait(1), INBOX_EVERY_SECS);
+        assert_eq!(inbox_wait(2), 2.0 * INBOX_EVERY_SECS);
+        assert_eq!(inbox_wait(3), 4.0 * INBOX_EVERY_SECS);
+        assert_eq!(inbox_wait(40), INBOX_MAX_EVERY_SECS);
+
+        let (me, peer) = ("away-me", "away-peer");
+        for (n, at) in [(1, 0.0), (2, 60.0)] {
+            location_send_queued(me, peer, &format!("away-{n}"), at, false);
+            assert!(location_send_outcome(
+                &format!("away-{n}"),
+                "failed",
+                at + 1.0
+            ));
+        }
+        let mut now = 100.0;
+        let mut sent = 0;
+        while now < 100.0 + 24.0 * 3_600.0 {
+            if wants_inbox(me, peer, now) {
+                location_send_queued(me, peer, &format!("away-inbox-{sent}"), now, true);
+                sent += 1;
+            }
+            now += 60.0;
+        }
+        assert!((6..=8).contains(&sent), "{sent} points in a day");
         forget_location_delivery(me, peer);
     }
 }
