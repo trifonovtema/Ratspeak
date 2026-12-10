@@ -64,7 +64,7 @@ if [[ "$model_url_types" != "$plist_url_types" ]]; then
   echo "$project_model: CFBundleURLTypes $model_url_types does not match $info_plist: $plist_url_types" >&2
   exit 1
 fi
-expect_json "$info_plist" UIBackgroundModes '["audio","bluetooth-central","bluetooth-peripheral"]'
+expect_json "$info_plist" UIBackgroundModes '["audio","bluetooth-central","bluetooth-peripheral","location"]'
 expect_json "$info_plist" UIRequiredDeviceCapabilities '["arm64","metal"]'
 expect_json "$info_plist" UISupportedInterfaceOrientations '["UIInterfaceOrientationPortrait"]'
 expect_json "$info_plist" 'UISupportedInterfaceOrientations~ipad' '["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]'

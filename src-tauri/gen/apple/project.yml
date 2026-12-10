@@ -57,6 +57,7 @@ targets:
         NSBluetoothPeripheralUsageDescription: Ratspeak uses Bluetooth to connect to hardware nodes and other Bluetooth peers when enabled.
         NSCameraUsageDescription: Ratspeak uses your camera to scan QR codes and to take photos or videos to send in a message.
         NSLocalNetworkUsageDescription: Required when you enable a TCP, Local, or Bluetooth Peer interface in Network settings so Ratspeak can reach other nodes on your local network.
+        NSLocationWhenInUseUsageDescription: Ratspeak uses your location only when you share it with a contact or show it on the map.
         NSMicrophoneUsageDescription: Ratspeak uses your microphone for voice calls, voice messages, and videos you choose to record.
         NSPhotoLibraryAddUsageDescription: Ratspeak saves received images to your photo library when you choose Save to Photos.
         NSPhotoLibraryUsageDescription: Ratspeak accesses your photo library so you can attach existing photos or videos to a message.
@@ -67,6 +68,7 @@ targets:
           - audio
           - bluetooth-central
           - bluetooth-peripheral
+          - location
         UILaunchStoryboardName: LaunchScreen
         UIRequiredDeviceCapabilities: [arm64, metal]
         UISupportedInterfaceOrientations:
@@ -108,6 +110,7 @@ targets:
       - sdk: AVFAudio.framework
       - sdk: CoreBluetooth.framework
       - sdk: CoreGraphics.framework
+      - sdk: CoreLocation.framework
       - sdk: Metal.framework
       - sdk: MetalKit.framework
       - sdk: Photos.framework

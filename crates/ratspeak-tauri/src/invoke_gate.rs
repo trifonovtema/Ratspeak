@@ -24,6 +24,10 @@ pub(crate) const IDENTITY_FREE: &[&str] = &[
     "request_microphone_permission",
     "open_mobile_app_settings",
     "copy_secret",
+    // Device location: turning it off never waits for an identity.
+    "device_location_stop",
+    "device_location_follow",
+    "forget_my_location",
     // Platform and runtime probes, read once at page load.
     "api_ble_available",
     "api_ble_peer_available",
@@ -109,6 +113,10 @@ pub(crate) const LOCK_FREE: &[&str] = &[
     "request_microphone_permission",
     "open_mobile_app_settings",
     "copy_secret",
+    // Device location: turning it off never waits for an identity.
+    "device_location_stop",
+    "device_location_follow",
+    "forget_my_location",
     // Platform probes.
     "api_ble_available",
     "api_ble_peer_available",

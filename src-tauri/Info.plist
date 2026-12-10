@@ -14,6 +14,10 @@
 	<string>Ratspeak accesses your photo library so you can attach existing photos or videos to a message.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>Ratspeak saves received images to your photo library when you choose Save to Photos.</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Ratspeak uses your location only when you share it with a contact or show it on the map.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Ratspeak uses your location only when you share it with a contact or show it on the map.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Ratspeak uses your microphone for voice calls, voice messages, and videos you choose to record.</string>
 	<key>UIBackgroundModes</key>
@@ -21,6 +25,7 @@
 		<string>audio</string>
 		<string>bluetooth-central</string>
 		<string>bluetooth-peripheral</string>
+		<string>location</string>
 	</array>
 </dict>
 </plist>

@@ -51,6 +51,8 @@
         ["nativeUsbDeviceEvent", "(ILjava/lang/String;IILjava/lang/String;ZJ)V"],
         ["nativeBleRnodeState", "(Ljava/lang/String;JIILjava/lang/String;)V"],
         ["nativeMemoryPressure", "(Z)V"],
+        ["setLocationFollow", "(Z)Z"],
+        ["nativeLocationFix", "(DDDDDD)V"],
         ["showActivityRestoreFailure", "(J)V"],
         ["reportStartupFailure", "()V"],
         ["shutDown", "()V"],

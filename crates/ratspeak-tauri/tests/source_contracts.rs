@@ -6753,19 +6753,30 @@ fn ios_project_model_owns_app_store_info_declarations() {
             "generated Info.plist must contain {key}"
         );
     }
-    for mode in ["audio", "bluetooth-central", "bluetooth-peripheral"] {
+    for mode in [
+        "audio",
+        "bluetooth-central",
+        "bluetooth-peripheral",
+        "location",
+    ] {
         assert!(project.contains(mode), "project.yml must own {mode}");
         assert!(
-            info.contains(mode),
+            info.contains(&format!("<string>{mode}</string>")),
             "generated Info.plist must contain {mode}"
         );
     }
+    // `cargo tauri ios build` rewrites the generated Info.plist from this
+    // file, and Core Location ends the app when a build without the
+    // `location` background mode asks for background updates.
+    let source_info = read_source(root.join("src-tauri/Info.plist")).expect("source Info.plist");
+    assert!(source_info.contains("<string>location</string>"));
 
     // The Rust library is a static archive: frameworks it calls into by
-    // class name (Save to Photos) load only when the app target links them.
+    // class name (Save to Photos, the device's own location feed) load only
+    // when the app target links them.
     let pbx = read_source(root.join("src-tauri/gen/apple/ratspeak.xcodeproj/project.pbxproj"))
         .expect("generated Xcode project");
-    for framework in ["Photos.framework"] {
+    for framework in ["CoreLocation.framework", "Photos.framework"] {
         assert!(
             project.contains(&format!("- sdk: {framework}")),
             "project.yml must link {framework}"
@@ -11859,6 +11870,60 @@ fn discovered_entries_are_ranked() {
         rust_function_block(&commands, "api_discovered_interfaces")
             .contains("trusted: state.network_settings().trusted_publishers,")
     );
+}
+
+/// Turning location off answers even while no identity is active or it is
+/// locked, so Core Location never keeps running behind the gate. Reading a
+/// position stays gated.
+#[test]
+fn device_location_can_always_be_turned_off() {
+    let gate = read_source(repo_root().join("crates/ratspeak-tauri/src/invoke_gate.rs"))
+        .expect("invoke gate");
+    for list in ["IDENTITY_FREE", "LOCK_FREE"] {
+        let free = gate_list(&gate, list);
+        for command in ["device_location_stop", "forget_my_location"] {
+            assert!(free.contains(&command), "{list}: {command}");
+        }
+        assert!(!free.contains(&"device_location"), "{list}");
+    }
+}
+
+/// Every saved-map command is registered and gated like the rest: the map
+/// answers only for an active, unlocked identity.
+#[test]
+fn map_tile_and_region_commands_are_registered_and_gated() {
+    let shell = read_source(repo_root().join("src-tauri/src/lib.rs")).expect("Tauri shell");
+    let gate = read_source(repo_root().join("crates/ratspeak-tauri/src/invoke_gate.rs"))
+        .expect("invoke gate");
+    let module = read_source(repo_root().join("crates/ratspeak-tauri/src/commands/map_tiles.rs"))
+        .expect("map tiles");
+    for command in [
+        "map_tiles_status",
+        "map_tile_store",
+        "map_tiles_usage",
+        "map_tiles_clear",
+        "map_regions_list",
+        "map_region_add",
+        "map_region_rename",
+        "map_region_delete",
+    ] {
+        assert!(
+            module.contains(&format!("pub async fn {command}(")),
+            "{command} missing"
+        );
+        assert!(
+            shell.contains(&format!("ratspeak_tauri::commands::map_tiles::{command},")),
+            "{command} is not registered"
+        );
+        for list in ["IDENTITY_FREE", "LOCK_FREE"] {
+            assert!(
+                !gate_list(&gate, list).contains(&command),
+                "{list}: {command}"
+            );
+        }
+    }
+    assert!(shell.contains(r#".header("Content-Type", "application/x-protobuf")"#));
+    assert!(shell.contains(r#".header("Access-Control-Allow-Origin", "*")"#));
 }
 
 /// UI memory is an app setting: answered before an identity is active or

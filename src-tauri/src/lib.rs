@@ -5,6 +5,7 @@ mod channel_deep_link;
 mod clipboard_image;
 #[cfg(target_os = "windows")]
 mod close_prompt;
+mod device_location;
 #[cfg(any(target_os = "android", target_os = "ios", test))]
 #[cfg_attr(
     all(test, not(any(target_os = "android", target_os = "ios"))),
@@ -1195,6 +1196,9 @@ pub fn run() {
                 secret_clipboard::copy_secret,
                 #[cfg(target_os = "linux")]
                 clipboard_image::read_clipboard_image,
+                device_location::device_location,
+                device_location::device_location_stop,
+                device_location::device_location_follow,
                 channel_deep_link::peek_native_channel_share,
                 channel_deep_link::ack_native_channel_share,
                 paper_deep_link::peek_native_paper_link,

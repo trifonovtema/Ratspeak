@@ -1,9 +1,15 @@
 package org.ratspeak.android
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.app.*
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.location.Location
+import android.location.LocationListener
+import android.location.LocationManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -23,6 +29,8 @@ class RatspeakService : Service() {
         const val NOTIFICATION_ID = 1
         const val ACTION_STOP = "STOP"
         private const val SERVICE_READY_TIMEOUT_MS = 1_500L
+        /** Location sharing sends at most twice a minute; ask about as often. */
+        private const val LOCATION_EVERY_MS = 15_000L
         internal const val MICROPHONE_FAILURE_NONE = ""
         internal const val MICROPHONE_FAILURE_OWNER_BUSY = "owner_busy"
         internal const val MICROPHONE_FAILURE_SERVICE_START = "service_start"
@@ -114,6 +122,17 @@ class RatspeakService : Service() {
             return true
         }
 
+        /**
+         * Location sharing: while on, this service follows the device and
+         * hands each fix to Rust, so sharing goes on in the background. Turned
+         * on from the visible app, as Android requires for a location service.
+         * The service runs with every app session; without it sharing stays
+         * with the page.
+         */
+        internal fun setLocationFollow(active: Boolean) {
+            activeService?.setLocationFollow(active)
+        }
+
         /** Promote the running service before opening exact-session microphone capture. */
         internal fun setMicrophoneCaptureActive(
             context: Context,
@@ -135,6 +154,7 @@ class RatspeakService : Service() {
     private var sessionAdmitted = false
     @Volatile private var running = true
     @Volatile private var microphoneCaptureOwner: String? = null
+    private var locationListener: LocationListener? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -185,6 +205,7 @@ class RatspeakService : Service() {
 
     override fun onDestroy() {
         running = false
+        setLocationFollow(false)
         RatspeakPlatformSupervisor.stop(this)
         releaseMulticastLock()
         publishStopped(this)
@@ -259,6 +280,7 @@ class RatspeakService : Service() {
         val text = when {
             !sessionAdmitted -> "Open Ratspeak to resume"
             microphoneCaptureOwner != null -> "Microphone active"
+            locationListener != null -> "Sharing your location"
             peerCount < 0 -> "Ratspeak is running"
             peerCount == 0 -> "Active · no peers connected"
             peerCount == 1 -> "Active · 1 peer connected"
@@ -312,11 +334,74 @@ class RatspeakService : Service() {
         }
     }
 
+    private fun hasLocationPermission(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED ||
+            ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
+
+    /** Follow the device for location sharing, or stop; see [Companion.setLocationFollow]. */
+    @SuppressLint("MissingPermission")
+    @Synchronized
+    private fun setLocationFollow(active: Boolean) {
+        if (active == (locationListener != null)) return
+        val manager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return
+        if (!active) {
+            locationListener?.let { manager.removeUpdates(it) }
+            locationListener = null
+            if (running) {
+                try { startForegroundTyped(microphoneCapture = microphoneCaptureOwner != null) } catch (_: Throwable) {}
+            }
+            return
+        }
+        if (!sessionAdmitted || !hasLocationPermission()) return
+        // Every callback is implemented: devices before Android 11 have no
+        // default bodies for them.
+        val listener = object : LocationListener {
+            override fun onLocationChanged(location: Location) {
+                RatspeakNativeBridge.publishLocationFix(
+                    location.latitude,
+                    location.longitude,
+                    if (location.hasAccuracy()) location.accuracy.toDouble() else 0.0,
+                    if (location.hasAltitude()) location.altitude else Double.NaN,
+                    if (location.hasSpeed()) location.speed.toDouble() else Double.NaN,
+                    if (location.hasBearing()) location.bearing.toDouble() else Double.NaN,
+                )
+            }
+            @Deprecated("Called only before Android 10")
+            override fun onStatusChanged(provider: String?, status: Int, extras: android.os.Bundle?) {}
+            override fun onProviderEnabled(provider: String) {}
+            override fun onProviderDisabled(provider: String) {}
+        }
+        locationListener = listener
+        try {
+            startForegroundTyped(microphoneCapture = microphoneCaptureOwner != null)
+        } catch (error: Throwable) {
+            // Android refuses a location service it cannot run (no permission,
+            // or not started from the visible app): sharing stays page-driven.
+            Log.w(TAG, "location_follow_failed")
+            locationListener = null
+            try { startForegroundTyped(microphoneCapture = microphoneCaptureOwner != null) } catch (_: Throwable) {}
+            return
+        }
+        for (provider in listOf(LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER)) {
+            try {
+                if (manager.isProviderEnabled(provider)) {
+                    manager.requestLocationUpdates(provider, LOCATION_EVERY_MS, 0f, listener, Looper.getMainLooper())
+                }
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
     private fun startForegroundTyped(microphoneCapture: Boolean) {
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             var value = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE
             if (microphoneCapture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 value = value or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+            }
+            if (locationListener != null) {
+                value = value or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             }
             value
         } else {

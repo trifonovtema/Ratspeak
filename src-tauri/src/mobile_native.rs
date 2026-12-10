@@ -405,6 +405,41 @@ pub(crate) fn clear_secret() {
     });
 }
 
+/// Location sharing: move location updates into the foreground service so
+/// they go on in the background (see `device_location_follow`).
+#[cfg(target_os = "android")]
+pub(crate) fn set_location_follow(active: bool) -> bool {
+    with_android_bridge(|env, class| {
+        use jni::objects::JValue;
+        env.call_static_method(
+            class,
+            "setLocationFollow",
+            "(Z)Z",
+            &[JValue::Bool(u8::from(active))],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
+/// A position from the service's location updates; missing fields are NaN.
+#[cfg(target_os = "android")]
+#[no_mangle]
+pub extern "system" fn Java_org_ratspeak_android_RatspeakNativeBridge_nativeLocationFix(
+    _env: jni::JNIEnv,
+    _class: jni::objects::JClass,
+    latitude: jni::sys::jdouble,
+    longitude: jni::sys::jdouble,
+    accuracy: jni::sys::jdouble,
+    altitude: jni::sys::jdouble,
+    speed: jni::sys::jdouble,
+    bearing: jni::sys::jdouble,
+) {
+    crate::device_location::remember_android_fix(
+        latitude, longitude, accuracy, altitude, speed, bearing,
+    );
+}
+
 /// Settings › Shut down, once the core has stopped: end the service, the task,
 /// and the process.
 #[cfg(target_os = "android")]

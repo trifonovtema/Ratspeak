@@ -275,6 +275,28 @@ object RatspeakNativeBridge {
         }
     }
 
+    /** Location sharing: updates move into the foreground service while on. */
+    @JvmStatic
+    fun setLocationFollow(active: Boolean): Boolean {
+        mainHandler.post { RatspeakService.setLocationFollow(active) }
+        return true
+    }
+
+    internal fun publishLocationFix(
+        latitude: Double,
+        longitude: Double,
+        accuracy: Double,
+        altitude: Double,
+        speed: Double,
+        bearing: Double,
+    ) {
+        try {
+            nativeLocationFix(latitude, longitude, accuracy, altitude, speed, bearing)
+        } catch (error: UnsatisfiedLinkError) {
+            Log.d("RatspeakNative", "location bridge unavailable: ${error.message}")
+        }
+    }
+
     internal fun publishMemoryPressure(critical: Boolean) {
         try {
             nativeMemoryPressure(critical)
@@ -398,6 +420,14 @@ object RatspeakNativeBridge {
         errorCode: String?,
     )
     private external fun nativeMemoryPressure(critical: Boolean)
+    private external fun nativeLocationFix(
+        latitude: Double,
+        longitude: Double,
+        accuracy: Double,
+        altitude: Double,
+        speed: Double,
+        bearing: Double,
+    )
 
     @JvmStatic
     private external fun nativeActivityAttached(generation: Long, activityId: Int, webviewReady: Boolean)

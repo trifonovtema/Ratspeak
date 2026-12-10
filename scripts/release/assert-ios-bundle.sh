@@ -90,7 +90,7 @@ expect_raw MinimumOSVersion 15.0
 expect_raw UILaunchStoryboardName LaunchScreen
 expect_json UIDeviceFamily '[1,2]'
 expect_json CFBundleURLTypes '[{"CFBundleURLName":"ratspeak","CFBundleURLSchemes":["ratspeak","lxm"]}]'
-expect_json UIBackgroundModes '["audio","bluetooth-central","bluetooth-peripheral"]'
+expect_json UIBackgroundModes '["audio","bluetooth-central","bluetooth-peripheral","location"]'
 expect_json UIRequiredDeviceCapabilities '["arm64","metal"]'
 expect_json UISupportedInterfaceOrientations '["UIInterfaceOrientationPortrait"]'
 expect_json 'UISupportedInterfaceOrientations~ipad' '["UIInterfaceOrientationPortrait","UIInterfaceOrientationPortraitUpsideDown","UIInterfaceOrientationLandscapeLeft","UIInterfaceOrientationLandscapeRight"]'

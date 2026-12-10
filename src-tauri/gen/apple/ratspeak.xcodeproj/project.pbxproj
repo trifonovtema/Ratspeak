@@ -19,6 +19,7 @@
 		7B1AA157FB5BCA88D2BF5D46 /* QuartzCore.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 9A05A8D3A03FAC7FAFC23A88 /* QuartzCore.framework */; };
 		8612DFB69562FAA3FBBF9545 /* Metal.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 45BBA91CDD9674470E0F1DD0 /* Metal.framework */; };
 		8B8DCEACFDBAED3012F5CDE9 /* CoreGraphics.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B8C9CE60798EA62A840BDD55 /* CoreGraphics.framework */; };
+		EA5603C61427D042FB715D5A /* CoreLocation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = 4B03899E605683EE6C39AB06 /* CoreLocation.framework */; };
 		B3C47F4975300869405BE078 /* Security.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = E3E4819C932708665B9470C1 /* Security.framework */; };
 		F66D60BB7597C1DEC5FA787E /* CoreBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EA3ED5ADAA5DC1FDB0BD2533 /* CoreBluetooth.framework */; };
 		F72579E305F7882D70E46D8E /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = E8738DFE9AC232CFFBA9F4D6 /* main.mm */; };
@@ -45,6 +46,7 @@
 		AA8750F9A2DCE53BF3001203 /* channel_deep_link.rs */ = {isa = PBXFileReference; path = channel_deep_link.rs; sourceTree = "<group>"; };
 		B080072DC109BB3FF77063B6 /* bindings.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = bindings.h; sourceTree = "<group>"; };
 		B8C9CE60798EA62A840BDD55 /* CoreGraphics.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreGraphics.framework; path = System/Library/Frameworks/CoreGraphics.framework; sourceTree = SDKROOT; };
+		4B03899E605683EE6C39AB06 /* CoreLocation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreLocation.framework; path = System/Library/Frameworks/CoreLocation.framework; sourceTree = SDKROOT; };
 		C1D65839F75EF5BD851F181C /* MetalKit.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MetalKit.framework; path = System/Library/Frameworks/MetalKit.framework; sourceTree = SDKROOT; };
 		0C9F6DD910178957929BAB6D /* Photos.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Photos.framework; path = System/Library/Frameworks/Photos.framework; sourceTree = SDKROOT; };
 		CEF9A030F51E35C31DE6F180 /* paths.rs */ = {isa = PBXFileReference; path = paths.rs; sourceTree = "<group>"; };
@@ -62,6 +64,7 @@
 				1790D148B2BA41781B6BAC8E /* AVFAudio.framework in Frameworks */,
 				F66D60BB7597C1DEC5FA787E /* CoreBluetooth.framework in Frameworks */,
 				8B8DCEACFDBAED3012F5CDE9 /* CoreGraphics.framework in Frameworks */,
+				EA5603C61427D042FB715D5A /* CoreLocation.framework in Frameworks */,
 				8612DFB69562FAA3FBBF9545 /* Metal.framework in Frameworks */,
 				3AFECF06DB3749B719B25A9F /* MetalKit.framework in Frameworks */,
 				93C3F9E6985C68419E3D0BB8 /* Photos.framework in Frameworks */,
@@ -123,6 +126,7 @@
 				7914A6377DBE88D26C76F5EC /* AVFAudio.framework */,
 				EA3ED5ADAA5DC1FDB0BD2533 /* CoreBluetooth.framework */,
 				B8C9CE60798EA62A840BDD55 /* CoreGraphics.framework */,
+				4B03899E605683EE6C39AB06 /* CoreLocation.framework */,
 				8A62DE8120B0F8E5EE6C74A4 /* libapp.a */,
 				45BBA91CDD9674470E0F1DD0 /* Metal.framework */,
 				C1D65839F75EF5BD851F181C /* MetalKit.framework */,
