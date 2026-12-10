@@ -1,0 +1,49 @@
+{
+  "source": "Sideband sense.Location.pack() in the Telemeter.packed() map",
+  "reticulum": {
+    "version": "1.6.0",
+    "commit": "cb1260891d1b6da8f6e9b21542c4f0cc0725cac4"
+  },
+  "sideband": {
+    "version": "2.3.2",
+    "commit": "709a5c89eafee7251325193d712fab8bd6b48001"
+  },
+  "cases": [
+    {
+      "name": "berlin",
+      "latitude": 52.520008,
+      "longitude": 13.404954,
+      "altitude": 34.5,
+      "speed_kmh": 4.5,
+      "bearing": 90.0,
+      "accuracy": 5.0,
+      "fixed_at": 1700000000,
+      "sent_at": 1700000000,
+      "packed": "8201ce6553f1000297c40403216448c40400cc8b1ac40400000d7ac404000001c2c40400002328c40201f4ce6553f100"
+    },
+    {
+      "name": "south_west",
+      "latitude": -22.906847,
+      "longitude": -43.172897,
+      "altitude": -5.25,
+      "speed_kmh": 0.0,
+      "bearing": 359.99,
+      "accuracy": 0.01,
+      "fixed_at": 1699999940,
+      "sent_at": 1700000000,
+      "packed": "8201ce6553f1000297c404fea27821c404fd6d3bdfc404fffffdf3c40400000000c40400008c9fc4020001ce6553f0c4"
+    },
+    {
+      "name": "fast_and_rough",
+      "latitude": 89.999999,
+      "longitude": -179.999999,
+      "altitude": 8848.86,
+      "speed_kmh": 900.55,
+      "bearing": 0.0,
+      "accuracy": 655.35,
+      "fixed_at": 1700000001,
+      "sent_at": 1700000000,
+      "packed": "8201ce6553f1000297c404055d4a7fc404f5456b01c404000d8096c40400015fc7c40400000000c402ffffce6553f101"
+    }
+  ]
+}

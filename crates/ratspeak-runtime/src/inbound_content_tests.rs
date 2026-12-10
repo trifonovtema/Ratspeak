@@ -894,3 +894,96 @@ async fn a_muted_conversation_stores_its_messages_without_any_alert_or_badge() {
         }
     }
 }
+
+fn shared_location_message(
+    state: &AppState,
+    src: [u8; 16],
+    signing: &rns_crypto::ed25519::Ed25519PrivateKey,
+    content: &str,
+    fixed_at: i64,
+) -> Vec<u8> {
+    let fix = location::LocationFix {
+        latitude: 52.520008,
+        longitude: 13.404954,
+        altitude: 34.5,
+        speed: 0.0,
+        bearing: 0.0,
+        accuracy: 8.0,
+        fixed_at,
+    };
+    let mut msg = lxmf_core::message::LxMessageDraft::new(
+        local_dest(state),
+        src,
+        "",
+        content,
+        lxmf_core::message_api::DeliveryMethod::Direct,
+    )
+    .unwrap();
+    msg.set_field(
+        lxmf_core::constants::FIELD_TELEMETRY,
+        location::encode_location_telemetry(&fix, fixed_at),
+    )
+    .unwrap();
+    msg.sign(signing).unwrap().finalize(None).unwrap().pack().unwrap()
+}
+
+#[tokio::test]
+async fn a_verified_senders_location_is_kept_and_published() {
+    for method in 0..3 {
+        for content in ["", "On my way"] {
+            let (state, emitter, _notifier) = content_pipeline_state();
+            let identity = local_identity(&state);
+            let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+            let src = register_source_identity(&state, &signing);
+            db::save_contact(&state.db, &hex::encode(src), Some("Friend"), "trusted", &identity);
+            let wire = shared_location_message(&state, src, &signing, content, 1_700_000_000);
+            handle_decrypted_lxmf(&state, wire, content_source(method)).await;
+
+            let stored = db::locations::contact_locations(&state.db, &identity).unwrap();
+            assert_eq!(stored.len(), 1, "method={method}, content={content:?}");
+            assert_eq!(stored[0].dest_hash, hex::encode(src));
+            assert!((stored[0].latitude - 52.520008).abs() < 1e-9);
+            assert_eq!(stored[0].fixed_at, 1_700_000_000);
+            let events = emitter.payloads(location::CONTACT_LOCATION_EVENT);
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0]["location"]["dest_hash"], hex::encode(src));
+            // Text alongside the location still arrives as a chat message.
+            assert_eq!(message_rows(&state), i64::from(!content.is_empty()));
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_older_or_unverified_location_is_not_kept() {
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let identity = local_identity(&state);
+    let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let src = register_source_identity(&state, &signing);
+    db::save_contact(&state.db, &hex::encode(src), Some("Friend"), "trusted", &identity);
+    for fixed_at in [200, 100] {
+        let wire = shared_location_message(&state, src, &signing, "", fixed_at);
+        handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    }
+    let stored = db::locations::contact_locations(&state.db, &identity).unwrap();
+    assert_eq!(stored[0].fixed_at, 200, "a late older fix does not win");
+    assert_eq!(emitter.count(location::CONTACT_LOCATION_EVENT), 1);
+
+    // A verified sender who is not a saved contact puts no pin on the map.
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let identity = local_identity(&state);
+    let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let src = register_source_identity(&state, &signing);
+    let wire = shared_location_message(&state, src, &signing, "", 300);
+    handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    assert!(db::locations::contact_locations(&state.db, &identity).unwrap().is_empty());
+    assert_eq!(emitter.count(location::CONTACT_LOCATION_EVENT), 0);
+
+    // A sender whose key we do not know cannot be verified.
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let identity = local_identity(&state);
+    let stranger = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let wire = shared_location_message(&state, [7u8; 16], &stranger, "", 300);
+    handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    assert!(db::locations::contact_locations(&state.db, &identity).unwrap().is_empty());
+    assert_eq!(emitter.count(location::CONTACT_LOCATION_EVENT), 0);
+}

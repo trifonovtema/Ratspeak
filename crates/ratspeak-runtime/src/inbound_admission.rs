@@ -1082,6 +1082,8 @@ struct CommitOutput {
     projection: Projection,
     display_media: serde_json::Map<String, serde_json::Value>,
     timestamp: f64,
+    /// A verified sender's shared location, stored once the commit is known.
+    location: Option<crate::location::LocationFix>,
 }
 
 fn commit_message(
@@ -1270,6 +1272,7 @@ fn commit_message(
         projection,
         display_media,
         timestamp,
+        location: None,
     })
 }
 
@@ -1327,9 +1330,10 @@ pub(crate) async fn admit_download(
             if !crate::inbound_stamp_allowed(&state, &identity, &msg) { return Err(SuppressionReason::InvalidStamp); }
             let guard = try_reserve_admission().map_err(|error| reason(&error))?;
             let projection = Projection::prepare(&state, &msg, key.is_some())?;
-            let output = commit_message(&state, guard, scope, &msg, projection).map_err(|error| {
+            let mut output = commit_message(&state, guard, scope, &msg, projection).map_err(|error| {
                 tracing::warn!(%error, "propagation download was not durably admitted"); reason(&error)
             })?;
+            if key.is_some() { output.location = crate::location::message_location(&msg); }
             let authenticated_ticket = verified.as_ref().filter(|v|v.message().fields().get(lxmf_core::constants::FIELD_TICKET).is_some()).map(|v|v.to_owned());
             Ok((msg, output, authenticated_ticket))
         };
@@ -1370,6 +1374,18 @@ pub(crate) async fn admit_download(
         Projection::Game(game) => game.read_publication(state, &identity).await,
         _ => None,
     };
+    let location_event = match output.location {
+        Some(fix) if output.receipt.record().disposition == DurableDisposition::Committed => {
+            crate::location::store_contact_fix(
+                state.db.clone(),
+                fix,
+                &hex::encode(source_hash),
+                &identity,
+            )
+            .await
+        }
+        _ => None,
+    };
     // The worker has exited and released quiescence ownership before waiting
     // for this lock. Shutdown can therefore never deadlock on UI publication.
     let _lifecycle = state.identity_switch_lock.lock_routine().await;
@@ -1400,6 +1416,9 @@ pub(crate) async fn admit_download(
     }
     if disposition != DurableDisposition::Committed {
         return;
+    }
+    if let Some(payload) = location_event {
+        state.emit_to_all(crate::location::CONTACT_LOCATION_EVENT, payload);
     }
     let mut chat_refresh = None;
     match output.projection {
@@ -1676,6 +1695,52 @@ mod tests {
                 .unwrap(),
             1
         );
+    }
+    // `admit_download` keeps a downloaded location only once its message is
+    // Committed; a blocked sender's is a policy discard and leaves no pin.
+    #[tokio::test]
+    async fn a_downloaded_location_is_committed_only_for_an_unblocked_sender() {
+        let _serial = SERIAL.lock().await;
+        let (_temp, state) = fixture();
+        let location = |fixed_at| {
+            let signer = rns_crypto::ed25519::Ed25519PrivateKey::from_bytes(&[7; 32]);
+            let fix = crate::location::LocationFix {
+                latitude: 52.5,
+                longitude: 13.25,
+                altitude: 0.0,
+                speed: 0.0,
+                bearing: 0.0,
+                accuracy: 5.0,
+                fixed_at,
+            };
+            let mut draft =
+                LxMessageDraft::new([3; 16], [4; 16], "", "", DeliveryMethod::Direct).unwrap();
+            draft
+                .set_field(
+                    lxmf_core::constants::FIELD_TELEMETRY,
+                    crate::location::encode_location_telemetry(&fix, fixed_at),
+                )
+                .unwrap();
+            let msg = draft.sign(&signer).unwrap().finalize(None).unwrap();
+            assert_eq!(crate::location::message_location(&msg), Some(fix));
+            msg
+        };
+        let admit = |tid, msg: &LxMessage| {
+            commit_message(
+                &state,
+                try_reserve_admission().unwrap(),
+                scope(tid),
+                msg,
+                Projection::prepare(&state, msg, true).unwrap(),
+            )
+            .unwrap()
+            .receipt
+            .record()
+            .disposition
+        };
+        assert_eq!(admit(3, &location(100)), DurableDisposition::Committed);
+        db::block_contact(&state.db, &hex::encode([4; 16]), "", &hex::encode([1; 16]));
+        assert_eq!(admit(4, &location(200)), DurableDisposition::PolicyDiscard);
     }
     #[tokio::test]
     async fn duplicate_and_deleted_downloads_never_reapply_chat() {

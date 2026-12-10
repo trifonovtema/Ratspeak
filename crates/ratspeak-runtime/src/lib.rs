@@ -24,6 +24,7 @@ mod inbound_admission;
 pub mod interface_detach;
 pub mod interface_lifecycle;
 mod link_accounting;
+pub mod location;
 pub mod lxmf;
 pub mod lxmf_persistence;
 mod markdown_plain;
@@ -3367,6 +3368,11 @@ async fn init_rns_lxmf_inner(state: Arc<AppState>, data_dir: std::path::PathBuf)
                                 .map(|update| update.event_method),
                         )
                         .map(str::to_owned);
+                        // A shared location has no message row either; an
+                        // undelivered one is sent again sooner.
+                        if location::location_send_outcome(msg_id, step, local_now_ts()) {
+                            continue;
+                        }
                         // A game move has no message row: its session holds
                         // its delivery state and guards it against regressions.
                         if tick_state
@@ -6160,6 +6166,20 @@ async fn process_inbound_lxmf(
         outcome.label_alert(state, &identity_id).await;
         fence.publish(state, || outcome.publish(state)).await;
         return InboundOutcome::Consumed;
+    }
+
+    // A verified sender's shared location is kept whether or not the same
+    // envelope also carries chat content.
+    if sig_valid == Some(true)
+        && let Some(fix) = location::message_location(&msg)
+        && let Some(payload) =
+            location::store_contact_fix(state.db.clone(), fix, &source_hash, &identity_id).await
+    {
+        fence
+            .publish(state, || {
+                state.emit_to_all(location::CONTACT_LOCATION_EVENT, payload)
+            })
+            .await;
     }
 
     // LXMF is also a service envelope (telemetry, commands, tickets, future

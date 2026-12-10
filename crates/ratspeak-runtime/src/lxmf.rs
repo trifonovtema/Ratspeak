@@ -4525,6 +4525,45 @@ impl LxmfManager {
         });
     }
 
+    /// Send our location to a contact as a fields-only message: an empty
+    /// body with `FIELD_TELEMETRY`, the way Sideband shares a location. No
+    /// chat row is written, and a failed send is never retried or moved to
+    /// an Offline Inbox here: the share decides when a point goes, and
+    /// whether it goes to the inbox (`via_inbox`, only while a node is in
+    /// use). Returns the queued message's id.
+    pub fn send_location_telemetry(
+        &mut self,
+        dest_hash_hex: &str,
+        packed_telemetry: Vec<u8>,
+        db_pool: &DbPool,
+        via_inbox: bool,
+    ) -> Option<String> {
+        if via_inbox && self.router.outbound_propagation_node.is_none() {
+            return None;
+        }
+        let custom_fields = [(lxmf_core::constants::FIELD_TELEMETRY, packed_telemetry)];
+        let method = self.pick_delivery_method(
+            db_pool,
+            dest_hash_hex,
+            if via_inbox {
+                DeliveryPreference::Propagated
+            } else {
+                DeliveryPreference::Auto
+            },
+            DeliveryProfile::Message,
+        );
+        let mut msg =
+            self.create_message_with_custom_fields(dest_hash_hex, "", "", method, &custom_fields)?;
+        self.apply_peer_lxmf_compression_support(&mut msg, Some(db_pool), dest_hash_hex);
+        normalize_protocol_delivery_method(&mut msg);
+        if !message_within_resource_limit(&msg) {
+            return None;
+        }
+        self.preempt_opportunistic_path(&mut msg);
+        let id = hex::encode(msg.message_id());
+        self.submit_signed(msg).ok().map(|()| id)
+    }
+
     pub fn send_reaction_with_preference(&mut self, request: ReactionSendRequest<'_>) -> bool {
         if !matches!(hex::decode(request.dest_hash_hex), Ok(bytes) if bytes.len() == 16) {
             return false;
