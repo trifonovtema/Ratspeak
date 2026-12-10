@@ -1355,6 +1355,19 @@ z`,
             status.textContent = checkingText;
             contactScanDiag('payload_detected', { source: source });
             var paperUri = String(payload || '').trim();
+            // A setup code opens its own review, whichever scanner read it.
+            if (window.RS.setupCode && RS.setupCode.isSetupCode(paperUri)) {
+                try {
+                    RS.setupCode.decode(paperUri);
+                } catch (err) {
+                    status.textContent = err.message;
+                    if (typeof retry === 'function') retry();
+                    return Promise.resolve();
+                }
+                closeAll();
+                RS.setupCode.openPreview(paperUri);
+                return Promise.resolve();
+            }
             if (/^lxm:\/\//i.test(paperUri) && window.RS.paper) {
                 return RS.paper.preview(paperUri).then(function(preview) {
                     if (stopped || accepted) return;

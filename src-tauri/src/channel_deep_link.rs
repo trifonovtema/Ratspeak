@@ -23,7 +23,7 @@ pub(crate) fn configure_android_runtime(config: &mut tauri::Config) {
     config.plugins.0.insert(
         "deep-link".into(),
         serde_json::json!({
-            "mobile": [{ "scheme": ["ratspeak"], "host": "channel" }, { "scheme": ["lxm"] }]
+            "mobile": [{ "scheme": ["ratspeak"], "host": "channel" }, { "scheme": ["ratspeak"], "host": "setup" }, { "scheme": ["lxm"] }]
         }),
     );
 }
@@ -175,12 +175,14 @@ pub(crate) fn install(app: &mut tauri::App) {
     app.deep_link().on_open_url(move |event| {
         let urls = event.urls();
         crate::paper_deep_link::enqueue(&listener_app, &urls);
+        crate::setup_deep_link::enqueue(&listener_app, &urls);
         enqueue_native_channel_shares(&listener_app, urls);
     });
 
     match app.deep_link().get_current() {
         Ok(Some(urls)) => {
             crate::paper_deep_link::enqueue(app.handle(), &urls);
+            crate::setup_deep_link::enqueue(app.handle(), &urls);
             enqueue_native_channel_shares(app.handle(), urls);
         }
         Ok(None) => {}
@@ -255,6 +257,7 @@ mod tests {
             config.plugins.0["deep-link"],
             serde_json::json!({"mobile": [
                 {"scheme": ["ratspeak"], "host": "channel"},
+                {"scheme": ["ratspeak"], "host": "setup"},
                 {"scheme": ["lxm"]}
             ]})
         );

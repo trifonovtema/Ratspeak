@@ -724,6 +724,7 @@ fn native_channel_share_lifecycle_uses_rust_inbox_and_requires_preview() {
             .expect("iOS entitlements");
     assert!(android_manifest.contains(r#"android:scheme="ratspeak""#));
     assert!(android_manifest.contains(r#"android:host="channel""#));
+    assert!(android_manifest.contains(r#"android:host="setup""#));
     assert!(android_manifest.contains("android.intent.category.BROWSABLE"));
     assert!(ios_info.contains("<key>CFBundleURLTypes</key>"));
     assert!(ios_info.contains("<string>ratspeak</string>"));
@@ -764,12 +765,18 @@ fn native_channel_share_lifecycle_uses_rust_inbox_and_requires_preview() {
     assert!(lib.contains("channel_deep_link::ack_native_channel_share"));
     assert!(!lib.contains("channel_deep_link::take_native_channel_share"));
     assert!(lib.contains("channel_deep_link::install(app)"));
+    // Setup codes opened as links wait in their own inbox for the review screen.
+    assert!(lib.contains("setup_deep_link::NativeSetupLinkInbox::default()"));
+    assert!(lib.contains("setup_deep_link::peek_native_setup_link"));
+    assert!(lib.contains("setup_deep_link::ack_native_setup_link"));
+    assert!(native.contains("crate::setup_deep_link::enqueue(&listener_app, &urls)"));
+    assert!(native.contains("crate::setup_deep_link::enqueue(app.handle(), &urls)"));
     let runtime_configuration = lib
         .find("channel_deep_link::configure_android_runtime(context.config_mut())")
         .expect("Android runtime-only plugin filter");
     assert!(runtime_configuration < lib.find(".build(context)").unwrap());
     assert!(native.contains(
-        r#""mobile": [{ "scheme": ["ratspeak"], "host": "channel" }, { "scheme": ["lxm"] }]"#
+        r#""mobile": [{ "scheme": ["ratspeak"], "host": "channel" }, { "scheme": ["ratspeak"], "host": "setup" }, { "scheme": ["lxm"] }]"#
     ));
 
     assert!(native.contains("state: Mutex<InboxState>"));

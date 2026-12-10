@@ -15,6 +15,7 @@ mod mobile_native;
 mod paper_deep_link;
 mod paths;
 mod secret_clipboard;
+mod setup_deep_link;
 mod text_share;
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1092,7 +1093,8 @@ pub fn run() {
 
     let builder = tauri::Builder::default()
         .manage(channel_deep_link::NativeChannelShareInbox::default())
-        .manage(paper_deep_link::NativePaperLinkInbox::default());
+        .manage(paper_deep_link::NativePaperLinkInbox::default())
+        .manage(setup_deep_link::NativeSetupLinkInbox::default());
 
     // Tauri requires single-instance to be the first plugin when it forwards
     // secondary-process deep-link arguments into the primary process.
@@ -1203,6 +1205,8 @@ pub fn run() {
                 channel_deep_link::ack_native_channel_share,
                 paper_deep_link::peek_native_paper_link,
                 paper_deep_link::ack_native_paper_link,
+                setup_deep_link::peek_native_setup_link,
+                setup_deep_link::ack_native_setup_link,
                 text_share::list_text_shares,
                 text_share::edit_text_share,
                 ratspeak_tauri::commands::system::api_version,

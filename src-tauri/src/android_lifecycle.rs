@@ -200,6 +200,7 @@ mod platform {
             if let Some(app) = APP.get() {
                 crate::channel_deep_link::notify_pending(app);
                 crate::paper_deep_link::notify_pending(app);
+                crate::setup_deep_link::notify_pending(app);
                 crate::text_share::notify_pending();
             }
         }

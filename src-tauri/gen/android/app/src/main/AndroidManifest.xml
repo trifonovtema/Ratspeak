@@ -109,6 +109,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="ratspeak" />
                 <data android:host="channel" />
+                <data android:host="setup" />
             </intent-filter>
             <!-- LXMF paper links (lxm://<base64url>); the frontend previews
                  before anything is filed. -->
