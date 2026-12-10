@@ -149,6 +149,13 @@ assert.strictEqual(map.everyLabel(undefined), 'every minute');
 // factory reset clears it and the page asks again. App settings, whole or one
 // changed field, reach the page through adoptMapSettings.
 assert(!/localStorage/.test(source), 'the page keeps no map setting of its own');
+// The page's markup comes from this module; upstream's index.html keeps only
+// the navigation entries.
+var indexHtml = fs.readFileSync(path.join(__dirname, '..', '..', 'dashboard', 'index.html'), 'utf8');
+assert(!indexHtml.includes('id="view-map"'), 'index.html holds no Map page markup');
+assert(indexHtml.includes('data-view="map"'), 'the navigation still lists the Map page');
+assert(source.includes('\'<div class="view" id="view-map">\','), 'map_view.js adds the page');
+assert(source.includes("peers.insertAdjacentHTML('beforebegin', VIEW_HTML)"));
 assert(source.includes("RS.invoke('set_map_tiles_enabled', { enabled: !!on })"));
 assert.strictEqual(typeof window.adoptMapSettings, 'function');
 var settingsSource = fs.readFileSync(

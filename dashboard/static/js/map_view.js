@@ -1564,6 +1564,58 @@
         return Promise.resolve();
     };
 
+    // The page's markup is added here rather than in index.html, so upstream's
+    // page changes only by the Map entries in its navigation. Scripts run
+    // before DOMContentLoaded, when the navigation looks for each page.
+    var VIEW_HTML = [
+        '<div class="view" id="view-map">',
+        '    <div class="ui-split map-layout">',
+        '        <section class="ui-pane map-pane" aria-labelledby="map-title">',
+        '            <div class="ui-pane-scroll">',
+        '                <div class="ui-scroll-head">',
+        '                    <button type="button" class="map-sheet-grab" id="map-sheet-grab" aria-controls="map-sheet-body" aria-expanded="false" aria-label="Show the lists"></button>',
+        '                    <header class="ui-pane-head">',
+        '                        <div class="map-sheet-titles"><h2 class="ui-pane-title" id="map-title">Map</h2><p class="map-sheet-summary" id="map-sheet-summary"></p></div>',
+        '                        <div class="ui-pane-actions">',
+        '                            <button type="button" class="ui-btn ui-btn--sm" id="map-share-btn"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>Share location</button>',
+        '                        </div>',
+        '                    </header>',
+        '                </div>',
+        '                <div class="ui-list" id="map-sheet-body">',
+        '                    <div class="ui-empty ui-empty--quiet map-empty" id="map-empty" hidden><p class="ui-empty-title">No one on the map yet</p><p class="ui-empty-body">Share your location with a contact. When they share theirs, they show up here.</p></div>',
+        '                    <h3 class="ui-caption">Who you can see</h3>',
+        '                    <div class="map-list" id="map-people-list"></div>',
+        '                    <h3 class="ui-caption">Who can see you</h3>',
+        '                    <div class="map-list" id="map-shares-list"></div>',
+        '                    <h3 class="ui-caption">Offline maps</h3>',
+        '                    <div class="map-list" id="map-regions-list"></div>',
+        '                </div>',
+        '            </div>',
+        '        </section>',
+        '        <section class="ui-detail map-detail" aria-label="Map">',
+        '            <div class="map-canvas" id="map-canvas">',
+        '                <div class="map-base"></div>',
+        '                <div class="map-markers"></div>',
+        '                <div class="map-controls">',
+        '                    <button type="button" class="ui-icon-btn" data-map-action="zoom-in" aria-label="Zoom in" title="Zoom in"><span class="map-zoom-label" aria-hidden="true">+</span></button>',
+        '                    <button type="button" class="ui-icon-btn" data-map-action="zoom-out" aria-label="Zoom out" title="Zoom out"><span class="map-zoom-label" aria-hidden="true">&minus;</span></button>',
+        '                    <button type="button" class="ui-icon-btn" data-map-action="fit" aria-label="Show everyone" title="Show everyone"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>',
+        '                    <button type="button" class="ui-icon-btn" data-map-action="locate" aria-label="Show my location" title="Show my location"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="7"/></svg><span class="ui-spin" aria-hidden="true"></span></button>',
+        '                    <button type="button" class="ui-icon-btn" data-map-action="tiles" aria-pressed="false" aria-label="Detailed map" title="Detailed map"><svg class="ui-ico" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg></button>',
+        '                </div>',
+        '                <div class="map-attribution">&copy; OpenStreetMap contributors</div>',
+        '            </div>',
+        '        </section>',
+        '    </div>',
+        '</div>'
+    ].join('\n');
+
+    function addView() {
+        var peers = document.getElementById('view-peers');
+        if (peers && !document.getElementById('view-map')) peers.insertAdjacentHTML('beforebegin', VIEW_HTML);
+    }
+
+    addView();
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', addSettingsGroup);
     else addSettingsGroup();
 })();
