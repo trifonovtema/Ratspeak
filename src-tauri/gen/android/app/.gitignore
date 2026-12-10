@@ -2,6 +2,8 @@
 /src/main/jniLibs/**/*.so
 /src/main/assets/tauri.conf.json
 /src/main/assets/third-party/
+/src/main/assets/LICENSE
+/src/main/assets/NOTICE
 /tauri.build.gradle.kts
 /proguard-tauri.pro
 /tauri.properties
