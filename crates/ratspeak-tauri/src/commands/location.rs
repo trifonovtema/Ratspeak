@@ -27,7 +27,7 @@ use ratspeak_runtime::location::{
 };
 
 /// The Map page and location sharing are off until turned on in Settings.
-pub(crate) const MAP_ENABLED_SETTING: &str = "map_enabled";
+pub(crate) const MAP_ENABLED_SETTING: &str = db::locations::MAP_ENABLED_SETTING;
 /// Whether the person agreed to fetch the detailed map from the network; a
 /// factory reset clears it with the other settings.
 pub(crate) const MAP_TILES_SETTING: &str = "map_tiles_enabled";
@@ -290,11 +290,6 @@ pub async fn start_location_share(
     wait_while_messaging_starts(&state).await;
     let identity_id = identity(&state)?;
     let hash = contact_hash(&args.hash)?;
-    if !map_enabled(&state).await? {
-        return Err(AppError::conflict(
-            "Turn on Map in Settings to share your location.",
-        ));
-    }
     let now = unix_now();
     let (precision, expires_at, interval_secs) = share_terms(
         args.precision.as_deref(),
@@ -302,9 +297,41 @@ pub async fn start_location_share(
         args.interval_secs,
         now,
     )?;
-    let (id_c, hash_c) = (identity_id.clone(), hash.clone());
-    db::spawn_db(state.db.clone(), move |p| {
-        db::locations::set_location_share(
+    begin_share(
+        &state,
+        &identity_id,
+        &hash,
+        precision,
+        now,
+        expires_at,
+        interval_secs,
+    )
+    .await?;
+    // Send at once when we know where we are now.
+    let sent = match location::own_fix() {
+        Some(fix) if now as i64 - fix.fixed_at <= FRESH_FIX_SECS => {
+            send_fix(&state, &identity_id, &hash, fix, precision).await
+        }
+        _ => false,
+    };
+    publish_shares(&state, identity_id).await;
+    Ok(json!({ "ok": true, "sent": sent }))
+}
+
+/// Writes a share once the Map page is on and the contact is saved; both are
+/// checked in the same transaction as the write.
+async fn begin_share(
+    state: &AppState,
+    identity_id: &str,
+    hash: &str,
+    precision: LocationPrecision,
+    now: f64,
+    expires_at: Option<f64>,
+    interval_secs: u32,
+) -> AppResult<()> {
+    let (id_c, hash_c) = (identity_id.to_string(), hash.to_string());
+    let started = db::spawn_db(state.db.clone(), move |p| {
+        db::locations::start_location_share(
             &p,
             &id_c,
             &hash_c,
@@ -317,15 +344,15 @@ pub async fn start_location_share(
     .await
     .map_err(|_| AppError::internal("location task failed"))?
     .map_err(location_db_error)?;
-    // Send at once when we know where we are now.
-    let sent = match location::own_fix() {
-        Some(fix) if now as i64 - fix.fixed_at <= FRESH_FIX_SECS => {
-            send_fix(&state, &identity_id, &hash, fix, precision).await
-        }
-        _ => false,
-    };
-    publish_shares(&state, identity_id).await;
-    Ok(json!({ "ok": true, "sent": sent }))
+    match started {
+        db::locations::ShareStart::Started => Ok(()),
+        db::locations::ShareStart::MapOff => Err(AppError::conflict(
+            "Turn on Map in Settings to share your location.",
+        )),
+        db::locations::ShareStart::NotAContact => Err(AppError::bad_request(
+            "Save this contact before sharing your location with them.",
+        )),
+    }
 }
 
 #[tauri::command]
@@ -448,17 +475,7 @@ pub async fn set_map_enabled(state: State<'_, Arc<AppState>>, enabled: bool) -> 
 
 async fn apply_map_enabled(state: &AppState, enabled: bool) -> AppResult<Value> {
     let ended = db::spawn_db(state.db.clone(), move |p| {
-        let ended = if enabled {
-            Vec::new()
-        } else {
-            db::locations::stop_all_location_shares(&p)?
-        };
-        db::try_set_setting(
-            &p,
-            MAP_ENABLED_SETTING,
-            if enabled { "true" } else { "false" },
-        )?;
-        Ok::<_, String>(ended)
+        db::locations::set_map_enabled(&p, enabled)
     })
     .await
     .map_err(|_| AppError::internal("set_map_enabled db task panicked"))?
@@ -604,6 +621,27 @@ mod tests {
             db::locations::location_shares(&state.db, me, 2.0)
                 .unwrap()
                 .is_empty()
+        );
+    }
+
+    // A share starts only while the Map page is on and only with a saved
+    // contact, whatever calls the command.
+    #[tokio::test]
+    async fn a_share_starts_only_with_the_map_on_and_a_saved_contact() {
+        let (_dir, state) = fixture();
+        let me = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let peer = "11111111111111111111111111111111";
+        let start = || begin_share(&state, me, peer, LocationPrecision::Exact, 1.0, None, 60);
+        assert_eq!(start().await.unwrap_err().code, "conflict");
+        apply_map_enabled(&state, true).await.unwrap();
+        assert_eq!(start().await.unwrap_err().code, "bad_request");
+        db::save_contact(&state.db, peer, Some("Friend"), "trusted", me);
+        start().await.unwrap();
+        assert_eq!(
+            db::locations::location_shares(&state.db, me, 2.0)
+                .unwrap()
+                .len(),
+            1
         );
     }
 

@@ -12428,7 +12428,7 @@ fn map_page_is_off_until_turned_on_in_settings() {
     ));
     // Turning the page off ends every share in the backend, and fixes fed in
     // while it is off are neither kept nor sent.
-    assert!(location.contains("db::locations::stop_all_location_shares(&p)?"));
+    assert!(location.contains("db::locations::set_map_enabled(&p, enabled)"));
     assert!(location.contains(r#"return Ok(json!({ "ok": true, "sent": 0, "sharing": 0 }));"#));
     // A factory reset forgets the fix and the pending sends kept in memory,
     // and the app's own feed stops once there is no identity to share for.

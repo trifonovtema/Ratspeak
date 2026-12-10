@@ -936,6 +936,7 @@ async fn a_verified_senders_location_is_kept_and_published() {
             let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
             let src = register_source_identity(&state, &signing);
             db::save_contact(&state.db, &hex::encode(src), Some("Friend"), "trusted", &identity);
+            db::locations::set_map_enabled(&state.db, true).unwrap();
             let wire = shared_location_message(&state, src, &signing, content, 1_700_000_000);
             handle_decrypted_lxmf(&state, wire, content_source(method)).await;
 
@@ -960,6 +961,7 @@ async fn an_older_or_unverified_location_is_not_kept() {
     let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
     let src = register_source_identity(&state, &signing);
     db::save_contact(&state.db, &hex::encode(src), Some("Friend"), "trusted", &identity);
+    db::locations::set_map_enabled(&state.db, true).unwrap();
     for fixed_at in [200, 100] {
         let wire = shared_location_message(&state, src, &signing, "", fixed_at);
         handle_decrypted_lxmf(&state, wire, content_source(0)).await;
@@ -968,9 +970,23 @@ async fn an_older_or_unverified_location_is_not_kept() {
     assert_eq!(stored[0].fixed_at, 200, "a late older fix does not win");
     assert_eq!(emitter.count(location::CONTACT_LOCATION_EVENT), 1);
 
+    // With the Map page off a saved contact's location is not kept either:
+    // nothing could show or clear it.
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let identity = local_identity(&state);
+    let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let src = register_source_identity(&state, &signing);
+    db::save_contact(&state.db, &hex::encode(src), Some("Friend"), "trusted", &identity);
+    let wire = shared_location_message(&state, src, &signing, "", 300);
+    handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    assert!(db::locations::contact_locations(&state.db, &identity).unwrap().is_empty());
+    assert_eq!(emitter.count(location::CONTACT_LOCATION_EVENT), 0);
+    assert_eq!(message_rows(&state), 0, "a fields-only location is not a chat message");
+
     // A verified sender who is not a saved contact puts no pin on the map.
     let (state, emitter, _notifier) = content_pipeline_state();
     let identity = local_identity(&state);
+    db::locations::set_map_enabled(&state.db, true).unwrap();
     let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
     let src = register_source_identity(&state, &signing);
     let wire = shared_location_message(&state, src, &signing, "", 300);

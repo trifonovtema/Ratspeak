@@ -1276,6 +1276,29 @@ fn commit_message(
     })
 }
 
+/// Stores a downloaded message's location once the message itself is
+/// Committed: a duplicate or a policy discard (a blocked sender) leaves no
+/// pin. Returns the event to publish.
+async fn keep_committed_location(
+    state: &AppState,
+    output: &CommitOutput,
+    source_hash: [u8; 16],
+    identity: &str,
+) -> Option<serde_json::Value> {
+    match output.location {
+        Some(fix) if output.receipt.record().disposition == DurableDisposition::Committed => {
+            crate::location::store_contact_fix(
+                state.db.clone(),
+                fix,
+                &hex::encode(source_hash),
+                identity,
+            )
+            .await
+        }
+        _ => None,
+    }
+}
+
 pub(crate) async fn admit_download(
     state: &Arc<AppState>,
     downloaded: DownloadedPropagationMessage,
@@ -1374,18 +1397,7 @@ pub(crate) async fn admit_download(
         Projection::Game(game) => game.read_publication(state, &identity).await,
         _ => None,
     };
-    let location_event = match output.location {
-        Some(fix) if output.receipt.record().disposition == DurableDisposition::Committed => {
-            crate::location::store_contact_fix(
-                state.db.clone(),
-                fix,
-                &hex::encode(source_hash),
-                &identity,
-            )
-            .await
-        }
-        _ => None,
-    };
+    let location_event = keep_committed_location(state, &output, source_hash, &identity).await;
     // The worker has exited and released quiescence ownership before waiting
     // for this lock. Shutdown can therefore never deadlock on UI publication.
     let _lifecycle = state.identity_switch_lock.lock_routine().await;
@@ -1702,6 +1714,10 @@ mod tests {
     async fn a_downloaded_location_is_committed_only_for_an_unblocked_sender() {
         let _serial = SERIAL.lock().await;
         let (_temp, state) = fixture();
+        let identity = hex::encode([1; 16]);
+        let sender = hex::encode([4; 16]);
+        db::save_contact(&state.db, &sender, Some("Friend"), "trusted", &identity);
+        db::locations::set_map_enabled(&state.db, true).unwrap();
         let location = |fixed_at| {
             let signer = rns_crypto::ed25519::Ed25519PrivateKey::from_bytes(&[7; 32]);
             let fix = crate::location::LocationFix {
@@ -1726,21 +1742,56 @@ mod tests {
             msg
         };
         let admit = |tid, msg: &LxMessage| {
-            commit_message(
+            let mut output = commit_message(
                 &state,
                 try_reserve_admission().unwrap(),
                 scope(tid),
                 msg,
                 Projection::prepare(&state, msg, true).unwrap(),
             )
-            .unwrap()
-            .receipt
-            .record()
-            .disposition
+            .unwrap();
+            output.location = crate::location::message_location(msg);
+            output
         };
-        assert_eq!(admit(3, &location(100)), DurableDisposition::Committed);
-        db::block_contact(&state.db, &hex::encode([4; 16]), "", &hex::encode([1; 16]));
-        assert_eq!(admit(4, &location(200)), DurableDisposition::PolicyDiscard);
+        let stored = || db::locations::contact_locations(&state.db, &identity).unwrap();
+
+        let first = location(100);
+        let output = admit(3, &first);
+        assert_eq!(
+            output.receipt.record().disposition,
+            DurableDisposition::Committed
+        );
+        let event = keep_committed_location(&state, &output, [4; 16], &identity).await;
+        assert_eq!(event.unwrap()["location"]["dest_hash"], sender.as_str());
+        assert_eq!(stored()[0].fixed_at, 100);
+
+        // The same download again is a duplicate and changes nothing.
+        let output = admit(3, &first);
+        assert_eq!(
+            output.receipt.record().disposition,
+            DurableDisposition::Duplicate
+        );
+        assert!(
+            keep_committed_location(&state, &output, [4; 16], &identity)
+                .await
+                .is_none()
+        );
+
+        db::block_contact(&state.db, &sender, "", &identity);
+        let output = admit(4, &location(200));
+        assert_eq!(
+            output.receipt.record().disposition,
+            DurableDisposition::PolicyDiscard
+        );
+        assert!(
+            keep_committed_location(&state, &output, [4; 16], &identity)
+                .await
+                .is_none()
+        );
+        assert!(
+            stored().is_empty(),
+            "blocking forgot the pin and keeps it away"
+        );
     }
     #[tokio::test]
     async fn duplicate_and_deleted_downloads_never_reapply_chat() {

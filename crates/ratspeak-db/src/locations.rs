@@ -38,6 +38,10 @@ CREATE TABLE IF NOT EXISTS location_shares (
     PRIMARY KEY (identity_id, dest_hash)
 );";
 
+/// The setting that shows the Map page. Shared locations go out and come in
+/// only while it is on.
+pub const MAP_ENABLED_SETTING: &str = "map_enabled";
+
 /// Shortest and longest gap between two updates to one contact, in seconds,
 /// as the `location_shares` CHECK allows.
 pub const MIN_SHARE_INTERVAL_SECS: u32 = 60;
@@ -96,13 +100,16 @@ pub fn save_contact_location(
     }
     let conn = pool.get().map_err(|e| e.to_string())?;
     // Only saved contacts can put a pin on the map: a stranger's signed
-    // message must not grow this table. A copy of a fix already stored
-    // (a replay, or the propagated twin of a live message) changes nothing.
+    // message must not grow this table. Nothing is kept while the Map page
+    // is off, since nothing could show or clear it. A copy of a fix already
+    // stored (a replay, or the propagated twin of a live message) changes
+    // nothing.
     conn.execute(
         "INSERT INTO contact_locations(identity_id,dest_hash,latitude,longitude,altitude,
             speed,bearing,accuracy,fixed_at,received_at)
          SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10
          WHERE EXISTS (SELECT 1 FROM contacts WHERE identity_id = ?1 AND dest_hash = ?2)
+           AND EXISTS (SELECT 1 FROM settings WHERE key = ?11 AND value = 'true')
          ON CONFLICT(identity_id,dest_hash) DO UPDATE SET
             latitude=excluded.latitude, longitude=excluded.longitude,
             altitude=excluded.altitude, speed=excluded.speed,
@@ -123,6 +130,7 @@ pub fn save_contact_location(
             location.accuracy,
             location.fixed_at,
             location.received_at,
+            MAP_ENABLED_SETTING,
         ],
     )
     .map(|changed| changed > 0)
@@ -211,6 +219,71 @@ pub fn set_location_share(
     .map_err(|e| e.to_string())
 }
 
+/// What became of a request to start sharing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShareStart {
+    Started,
+    MapOff,
+    NotAContact,
+}
+
+/// Start or change a share with a saved contact while the Map page is on.
+/// The checks and the write are one transaction, so turning the Map page off
+/// at the same moment never leaves a share behind.
+pub fn start_location_share(
+    pool: &DbPool,
+    identity: &str,
+    dest_hash: &str,
+    precision: &str,
+    now: f64,
+    expires_at: Option<f64>,
+    interval_secs: u32,
+) -> Result<ShareStart, String> {
+    let mut conn = pool.get().map_err(|e| e.to_string())?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    let map_on: bool = tx
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM settings WHERE key = ?1 AND value = 'true')",
+            params![MAP_ENABLED_SETTING],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !map_on {
+        return Ok(ShareStart::MapOff);
+    }
+    let contact: bool = tx
+        .query_row(
+            "SELECT EXISTS (SELECT 1 FROM contacts WHERE identity_id = ?1 AND dest_hash = ?2)",
+            params![identity, dest_hash],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if !contact {
+        return Ok(ShareStart::NotAContact);
+    }
+    tx.execute(
+        "INSERT INTO location_shares(identity_id,dest_hash,precision,started_at,expires_at,
+            interval_secs)
+         VALUES(?1,?2,?3,?4,?5,?6)
+         ON CONFLICT(identity_id,dest_hash) DO UPDATE SET
+            precision=excluded.precision, expires_at=excluded.expires_at,
+            interval_secs=excluded.interval_secs",
+        params![
+            identity,
+            dest_hash,
+            precision,
+            now,
+            expires_at,
+            interval_secs
+        ],
+    )
+    .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(ShareStart::Started)
+}
+
 /// Stop sharing our location with a contact.
 pub fn stop_location_share(pool: &DbPool, identity: &str, dest_hash: &str) -> Result<(), String> {
     let conn = pool.get().map_err(|e| e.to_string())?;
@@ -222,18 +295,35 @@ pub fn stop_location_share(pool: &DbPool, identity: &str, dest_hash: &str) -> Re
     .map_err(|e| e.to_string())
 }
 
-/// Stop every share of every identity, e.g. when the Map page is turned off.
-/// Returns the (identity, contact) pairs that ended.
-pub fn stop_all_location_shares(pool: &DbPool) -> Result<Vec<(String, String)>, String> {
-    let conn = pool.get().map_err(|e| e.to_string())?;
-    let mut stmt = conn
-        .prepare("DELETE FROM location_shares RETURNING identity_id, dest_hash")
+/// Show or hide the Map page. Turning it off, in the same transaction, ends
+/// every share of every identity and forgets every contact's location.
+/// Returns the (identity, contact) shares that ended.
+pub fn set_map_enabled(pool: &DbPool, enabled: bool) -> Result<Vec<(String, String)>, String> {
+    let mut conn = pool.get().map_err(|e| e.to_string())?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
-    let rows = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
-        .map_err(|e| e.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|e| e.to_string())
+    tx.execute(
+        "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+        params![MAP_ENABLED_SETTING, if enabled { "true" } else { "false" }],
+    )
+    .map_err(|e| e.to_string())?;
+    let ended = if enabled {
+        Vec::new()
+    } else {
+        tx.execute("DELETE FROM contact_locations", [])
+            .map_err(|e| e.to_string())?;
+        let mut stmt = tx
+            .prepare("DELETE FROM location_shares RETURNING identity_id, dest_hash")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|e| e.to_string())?;
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| e.to_string())?
+    };
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(ended)
 }
 
 /// Stop every share that has expired. Returns how many ended.
@@ -404,10 +494,12 @@ mod tests {
     const ME: &str = "identity-a";
     const PEER: &str = "0123456789abcdef0123456789abcdef";
 
+    /// A database with the Map page on, as every location feature needs.
     fn pool() -> DbPool {
         let manager = r2d2_sqlite::SqliteConnectionManager::memory();
         let pool = r2d2::Pool::builder().max_size(1).build(manager).unwrap();
         db::init_schema(&pool).unwrap();
+        set_map_enabled(&pool, true).unwrap();
         pool
     }
 
@@ -671,12 +763,14 @@ mod tests {
     }
 
     #[test]
-    fn stopping_all_shares_ends_every_identitys_and_names_them() {
+    fn turning_the_map_off_ends_every_identitys_shares_and_forgets_every_pin() {
         let pool = pool();
         const OTHER: &str = "identity-b";
+        add_contact(&pool, ME);
+        save_contact_location(&pool, ME, &fix(100, 52.0)).unwrap();
         set_location_share(&pool, ME, PEER, "exact", 1.0, None, 60).unwrap();
         set_location_share(&pool, OTHER, PEER, "area", 1.0, Some(500.0), 60).unwrap();
-        let mut ended = stop_all_location_shares(&pool).unwrap();
+        let mut ended = set_map_enabled(&pool, false).unwrap();
         ended.sort();
         assert_eq!(
             ended,
@@ -687,7 +781,43 @@ mod tests {
         );
         assert!(location_shares(&pool, ME, 2.0).unwrap().is_empty());
         assert!(location_shares(&pool, OTHER, 2.0).unwrap().is_empty());
-        assert!(stop_all_location_shares(&pool).unwrap().is_empty());
+        assert!(contact_locations(&pool, ME).unwrap().is_empty());
+        assert!(set_map_enabled(&pool, false).unwrap().is_empty());
+
+        // While the page is off a contact's fix is not kept, and no share
+        // starts; turned back on, both work again.
+        assert!(!save_contact_location(&pool, ME, &fix(200, 53.0)).unwrap());
+        assert_eq!(
+            start_location_share(&pool, ME, PEER, "exact", 3.0, None, 60).unwrap(),
+            ShareStart::MapOff
+        );
+        assert!(location_shares(&pool, ME, 4.0).unwrap().is_empty());
+        assert!(set_map_enabled(&pool, true).unwrap().is_empty());
+        assert!(save_contact_location(&pool, ME, &fix(200, 53.0)).unwrap());
+        assert_eq!(
+            start_location_share(&pool, ME, PEER, "exact", 3.0, None, 60).unwrap(),
+            ShareStart::Started
+        );
+        assert_eq!(location_shares(&pool, ME, 4.0).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_share_starts_only_with_a_saved_contact() {
+        let pool = pool();
+        assert_eq!(
+            start_location_share(&pool, ME, PEER, "exact", 1.0, None, 60).unwrap(),
+            ShareStart::NotAContact
+        );
+        assert!(location_shares(&pool, ME, 2.0).unwrap().is_empty());
+        add_contact(&pool, ME);
+        assert_eq!(
+            start_location_share(&pool, ME, PEER, "area", 1.0, Some(500.0), 300).unwrap(),
+            ShareStart::Started
+        );
+        let shares = location_shares(&pool, ME, 2.0).unwrap();
+        assert_eq!(shares[0].precision, "area");
+        assert_eq!(shares[0].interval_secs, 300);
+        assert!(start_location_share(&pool, ME, PEER, "precise", 1.0, None, 60).is_err());
     }
 
     #[test]
