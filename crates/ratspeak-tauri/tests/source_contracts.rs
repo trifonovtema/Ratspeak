@@ -4802,10 +4802,17 @@ fn frontend_console_output_is_silent_by_default() {
     let mut files = Vec::new();
     collect_files(&root.join("dashboard/static/js"), &mut files);
 
+    // The map libraries ship as published; their own warnings stay theirs.
+    let published = [
+        "maplibre-gl-csp.js",
+        "maplibre-gl-csp-worker.js",
+        "pmtiles.js",
+    ];
     for path in files {
-        // Third-party libraries in vendor/ ship as published.
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if path.extension().and_then(|e| e.to_str()) != Some("js")
-            || path.components().any(|c| c.as_os_str() == "vendor")
+            || (path.parent().and_then(|p| p.file_name()) == Some("vendor".as_ref())
+                && published.contains(&name))
         {
             continue;
         }
