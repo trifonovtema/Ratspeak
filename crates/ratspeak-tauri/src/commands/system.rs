@@ -889,6 +889,15 @@ pub async fn api_factory_reset(state: State<'_, Arc<AppState>>) -> AppResult<Val
                 "Factory reset: failed to remove channel hub keys"
             );
         }
+        // Saved map tiles show the areas this device looked at.
+        if crate::commands::map_tiles::clear(&crate::commands::map_tiles::tile_root(&data_dir))
+            .is_err()
+        {
+            tracing::warn!(
+                reason = "remove_map_tiles_failed",
+                "Factory reset: failed to remove saved map tiles"
+            );
+        }
         if let Some(rns_dir) = app_private_rns_config_dir
             && rns_dir.exists()
             && std::fs::remove_dir_all(&rns_dir).is_err()
@@ -954,6 +963,7 @@ pub async fn api_factory_reset(state: State<'_, Arc<AppState>>) -> AppResult<Val
     if let Ok(mut map) = state.msg_id_map.lock() {
         map.clear();
     }
+    ratspeak_runtime::location::forget_all_locations();
     if let Ok(mut sig) = state.session_shutdown.write() {
         *sig = rns_runtime::lifecycle::ShutdownSignal::new();
     }

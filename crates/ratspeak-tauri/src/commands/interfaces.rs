@@ -1082,6 +1082,8 @@ pub async fn api_app_settings(state: State<'_, Arc<AppState>>) -> AppResult<Valu
         activity_identity_protection,
         hide_known_spam_peers,
         paper_messages_enabled,
+        map_enabled,
+        map_tiles_enabled,
         text_scale_percent,
         theme_family,
         theme_mode,
@@ -1105,6 +1107,10 @@ pub async fn api_app_settings(state: State<'_, Arc<AppState>>) -> AppResult<Valu
             db::get_setting(&p, "hide_known_spam_peers").is_none_or(|value| value != "false");
         let paper_messages_enabled =
             db::get_setting(&p, "paper_messages_enabled").is_some_and(|value| value == "true");
+        let map_enabled = db::get_setting(&p, crate::commands::location::MAP_ENABLED_SETTING)
+            .is_some_and(|value| value == "true");
+        let map_tiles_enabled = db::get_setting(&p, crate::commands::location::MAP_TILES_SETTING)
+            .is_some_and(|value| value == "true");
         let text_scale_percent = stored_text_scale(&p);
         let theme_family = db::get_setting(&p, "theme_family")
             .and_then(|value| normalize_theme_family(&value).map(str::to_string))
@@ -1133,6 +1139,8 @@ pub async fn api_app_settings(state: State<'_, Arc<AppState>>) -> AppResult<Valu
             activity_identity_protection,
             hide_known_spam_peers,
             paper_messages_enabled,
+            map_enabled,
+            map_tiles_enabled,
             text_scale_percent,
             theme_family,
             theme_mode,
@@ -1151,6 +1159,8 @@ pub async fn api_app_settings(state: State<'_, Arc<AppState>>) -> AppResult<Valu
         false,
         true,
         true,
+        false,
+        false,
         false,
         100,
         DEFAULT_THEME_FAMILY.to_string(),
@@ -1173,6 +1183,8 @@ pub async fn api_app_settings(state: State<'_, Arc<AppState>>) -> AppResult<Valu
         "activity_identity_protection": activity_identity_protection,
         "hide_known_spam_peers": hide_known_spam_peers,
         "paper_messages_enabled": paper_messages_enabled,
+        "map_enabled": map_enabled,
+        "map_tiles_enabled": map_tiles_enabled,
         "text_scale_percent": text_scale_percent,
         "theme_family": theme_family,
         "theme_mode": theme_mode,

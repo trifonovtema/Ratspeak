@@ -59,6 +59,8 @@ tracing = { workspace = true }
 hex = { workspace = true }
 mime_guess = "2"
 base64 = "0.22"
+# Saved map tiles are kept gzip-compressed.
+flate2 = { workspace = true }
 glob = "0.3"
 url = "2"
 serialport = { workspace = true, optional = true }

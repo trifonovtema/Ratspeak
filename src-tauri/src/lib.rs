@@ -1135,6 +1135,39 @@ pub fn run() {
         b
     };
 
+    // Map tiles saved on this device (commands::map_tiles), read from disk
+    // only: this scheme never goes to the network.
+    let builder = builder.register_asynchronous_uri_scheme_protocol(
+        ratspeak_tauri::commands::map_tiles::SCHEME,
+        |ctx, request, responder| {
+            let root = ctx
+                .app_handle()
+                .try_state::<std::sync::Arc<ratspeak_tauri::state::AppState>>()
+                .map(|state| {
+                    ratspeak_tauri::commands::map_tiles::tile_root(&state.config.data_dir)
+                });
+            let path = request.uri().path().to_owned();
+            tauri::async_runtime::spawn_blocking(move || {
+                let tile = root
+                    .and_then(|root| ratspeak_tauri::commands::map_tiles::serve_tile(&root, &path));
+                let response = match tile {
+                    Some(bytes) => tauri::http::Response::builder()
+                        .status(200)
+                        .header("Content-Type", "application/x-protobuf")
+                        // The page reads tiles with fetch() from another origin.
+                        .header("Access-Control-Allow-Origin", "*")
+                        .header("Cache-Control", "no-cache")
+                        .body(bytes),
+                    None => tauri::http::Response::builder()
+                        .status(404)
+                        .body(Vec::new()),
+                };
+                responder
+                    .respond(response.unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
+            });
+        },
+    );
+
     let context = tauri::generate_context!();
     #[cfg(target_os = "android")]
     let context = {
@@ -1317,6 +1350,8 @@ pub fn run() {
                 ratspeak_tauri::commands::interfaces::set_activity_identity_protection,
                 ratspeak_tauri::commands::interfaces::set_hide_known_spam_peers,
                 ratspeak_tauri::commands::interfaces::set_paper_messages_enabled,
+                ratspeak_tauri::commands::location::set_map_enabled,
+                ratspeak_tauri::commands::location::set_map_tiles_enabled,
                 ratspeak_tauri::commands::interfaces::set_close_button_action,
                 ratspeak_tauri::commands::interfaces::set_lxmf_limit_1mb,
                 ratspeak_tauri::commands::interfaces::set_lxmf_keep_trying,
@@ -1401,6 +1436,20 @@ pub fn run() {
                 ratspeak_tauri::commands::system::api_reset_database,
                 ratspeak_tauri::commands::system::api_factory_reset,
                 ratspeak_tauri::commands::games::send_game_action,
+                ratspeak_tauri::commands::location::api_shared_locations,
+                ratspeak_tauri::commands::location::forget_contact_location,
+                ratspeak_tauri::commands::location::start_location_share,
+                ratspeak_tauri::commands::location::stop_location_share,
+                ratspeak_tauri::commands::location::publish_my_location,
+                ratspeak_tauri::commands::location::forget_my_location,
+                ratspeak_tauri::commands::map_tiles::map_tiles_status,
+                ratspeak_tauri::commands::map_tiles::map_tile_store,
+                ratspeak_tauri::commands::map_tiles::map_tiles_usage,
+                ratspeak_tauri::commands::map_tiles::map_tiles_clear,
+                ratspeak_tauri::commands::map_tiles::map_regions_list,
+                ratspeak_tauri::commands::map_tiles::map_region_add,
+                ratspeak_tauri::commands::map_tiles::map_region_rename,
+                ratspeak_tauri::commands::map_tiles::map_region_delete,
                 ratspeak_tauri::commands::games::resend_last_game_action,
                 ratspeak_tauri::commands::games::get_active_games,
                 ratspeak_tauri::commands::games::get_all_game_sessions,
@@ -1490,6 +1539,15 @@ pub fn run() {
 
             let (data_dir, default_data_dir) = paths::resolve_data_dir(&handle);
             tracing::debug!("resolved Ratspeak data directory");
+            // Saved map tiles are a cache: keep them where backups do not go.
+            // A test profile (RATSPEAK_DATA_DIR) keeps its own beside its data.
+            if default_data_dir {
+                if let Ok(cache) = handle.path().app_cache_dir() {
+                    ratspeak_tauri::commands::map_tiles::set_tile_root(
+                        cache.join(ratspeak_tauri::commands::map_tiles::TILE_DIR),
+                    );
+                }
+            }
 
             // setup() has no Tokio runtime; leak one for process-lifetime tasks.
             let rt = tokio::runtime::Runtime::new().expect("Failed to create Tokio runtime");

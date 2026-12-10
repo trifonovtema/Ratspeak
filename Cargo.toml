@@ -50,6 +50,9 @@ rsnode-update = { path = "crates/rsnode-update", version = "0.1.0" }
 
 base64 = "0.22"
 
+# Compression
+flate2 = "1.1"
+
 # Serialization
 ciborium = "0.2"
 rmpv = "1"

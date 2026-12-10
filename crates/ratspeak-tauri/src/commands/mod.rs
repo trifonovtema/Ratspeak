@@ -14,6 +14,8 @@ pub mod hardware;
 pub mod identity;
 pub(crate) mod interface_activity;
 pub mod interfaces;
+pub mod location;
+pub mod map_tiles;
 pub mod messaging;
 pub mod network;
 pub mod network_identity;
