@@ -1540,6 +1540,49 @@ pub const ratspeak_runtime::interface_lifecycle::CONFIG_GROUPS: [&str; 6]
 pub const ratspeak_runtime::interface_lifecycle::INTERFACES_OFF_SETTING: &str
 pub const ratspeak_runtime::interface_lifecycle::PAUSED_ALL_SETTING: &str
 pub fn ratspeak_runtime::interface_lifecycle::config_enabled(&serde_json::value::Value, &str) -> core::option::Option<bool>
+pub mod ratspeak_runtime::location
+pub enum ratspeak_runtime::location::LocationPrecision
+pub ratspeak_runtime::location::LocationPrecision::Approximate
+pub ratspeak_runtime::location::LocationPrecision::Area
+pub ratspeak_runtime::location::LocationPrecision::Exact
+impl ratspeak_runtime::location::LocationPrecision
+pub fn ratspeak_runtime::location::LocationPrecision::apply(self, ratspeak_runtime::location::LocationFix) -> ratspeak_runtime::location::LocationFix
+pub fn ratspeak_runtime::location::LocationPrecision::as_str(self) -> &'static str
+pub fn ratspeak_runtime::location::LocationPrecision::move_threshold_m(self) -> f64
+pub fn ratspeak_runtime::location::LocationPrecision::parse(&str) -> core::option::Option<Self>
+pub struct ratspeak_runtime::location::LocationFix
+pub ratspeak_runtime::location::LocationFix::accuracy: f64
+pub ratspeak_runtime::location::LocationFix::altitude: f64
+pub ratspeak_runtime::location::LocationFix::bearing: f64
+pub ratspeak_runtime::location::LocationFix::fixed_at: i64
+pub ratspeak_runtime::location::LocationFix::latitude: f64
+pub ratspeak_runtime::location::LocationFix::longitude: f64
+pub ratspeak_runtime::location::LocationFix::speed: f64
+impl ratspeak_runtime::location::LocationFix
+pub fn ratspeak_runtime::location::LocationFix::is_plausible(&self) -> bool
+pub const ratspeak_runtime::location::CONTACT_LOCATION_EVENT: &str
+pub const ratspeak_runtime::location::FOLLOW_UP_SECS: f64
+pub const ratspeak_runtime::location::INBOX_EVERY_SECS: f64
+pub const ratspeak_runtime::location::LOCATION_SHARES_EVENT: &str
+pub fn ratspeak_runtime::location::decode_telemetry(&[u8]) -> core::option::Option<ratspeak_runtime::location::LocationFix>
+pub fn ratspeak_runtime::location::distance_m(&ratspeak_runtime::location::LocationFix, &ratspeak_runtime::location::LocationFix) -> f64
+pub fn ratspeak_runtime::location::encode_location_telemetry(&ratspeak_runtime::location::LocationFix, i64) -> alloc::vec::Vec<u8>
+pub fn ratspeak_runtime::location::forget_all_locations()
+pub fn ratspeak_runtime::location::forget_location_delivery(&str, &str)
+pub fn ratspeak_runtime::location::forget_own_fix()
+pub fn ratspeak_runtime::location::forget_sent_fix(&str, &str)
+pub fn ratspeak_runtime::location::last_sent_fix(&str, &str) -> core::option::Option<ratspeak_runtime::location::LocationFix>
+pub fn ratspeak_runtime::location::location_send_outcome(&str, &str, f64) -> bool
+pub fn ratspeak_runtime::location::location_send_queued(&str, &str, &str, f64, bool)
+pub fn ratspeak_runtime::location::message_location(&lxmf_core::message::LxMessage) -> core::option::Option<ratspeak_runtime::location::LocationFix>
+pub fn ratspeak_runtime::location::moved_enough(&ratspeak_runtime::location::LocationFix, &ratspeak_runtime::location::LocationFix, ratspeak_runtime::location::LocationPrecision) -> bool
+pub fn ratspeak_runtime::location::own_fix() -> core::option::Option<ratspeak_runtime::location::LocationFix>
+pub fn ratspeak_runtime::location::remember_own_fix(ratspeak_runtime::location::LocationFix)
+pub fn ratspeak_runtime::location::remember_sent_fix(&str, &str, ratspeak_runtime::location::LocationFix)
+pub fn ratspeak_runtime::location::retry_due(&str, &str, f64) -> bool
+pub fn ratspeak_runtime::location::schedule_follow_up(&str, &str, f64)
+pub async fn ratspeak_runtime::location::store_contact_fix(ratspeak_db::db::DbPool, ratspeak_runtime::location::LocationFix, &str, &str) -> core::option::Option<serde_json::value::Value>
+pub fn ratspeak_runtime::location::wants_inbox(&str, &str, f64) -> bool
 pub mod ratspeak_runtime::lxmf
 pub enum ratspeak_runtime::lxmf::AnnounceBuildError
 pub ratspeak_runtime::lxmf::AnnounceBuildError::Coalesced
@@ -1775,6 +1818,7 @@ pub fn ratspeak_runtime::lxmf::LxmfManager::save_router_state(&self)
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_audio_message(&mut self, ratspeak_runtime::lxmf::AudioMessageRequest<'_>) -> core::option::Option<alloc::string::String>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_audio_message_with_preference_report(&mut self, ratspeak_runtime::lxmf::AudioMessageRequest<'_>) -> core::result::Result<ratspeak_runtime::lxmf::LxmfQueuedMessage, ratspeak_runtime::lxmf::LxmfSubmissionFailure>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_ephemeral_opportunistic_message(&mut self, &str, &str, &str) -> bool
+pub fn ratspeak_runtime::lxmf::LxmfManager::send_location_telemetry(&mut self, &str, alloc::vec::Vec<u8>, &ratspeak_db::db::DbPool, bool) -> core::option::Option<alloc::string::String>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message(&mut self, &str, &str, &str, &ratspeak_db::db::DbPool, &str) -> core::option::Option<alloc::string::String>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_attachment_fields(&mut self, ratspeak_runtime::lxmf::AttachmentMessageRequest<'_>) -> core::option::Option<alloc::string::String>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_attachment_fields_preference(&mut self, ratspeak_runtime::lxmf::AttachmentMessageRequest<'_>) -> core::option::Option<alloc::string::String>

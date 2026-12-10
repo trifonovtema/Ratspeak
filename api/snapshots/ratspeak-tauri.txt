@@ -522,6 +522,103 @@ pub async fn ratspeak_tauri::commands::interfaces::update_backbone_server(tauri:
 pub async fn ratspeak_tauri::commands::interfaces::update_lora_interface(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::interfaces::UpdateLoraArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
 pub async fn ratspeak_tauri::commands::interfaces::update_tcp_connection(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::interfaces::UpdateTcpConnectionArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
 pub async fn ratspeak_tauri::commands::interfaces::update_tcp_server(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::interfaces::UpdateTcpServerArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub mod ratspeak_tauri::commands::location
+pub struct ratspeak_tauri::commands::location::ContactLocationArgs
+pub ratspeak_tauri::commands::location::ContactLocationArgs::hash: alloc::string::String
+pub struct ratspeak_tauri::commands::location::PublishMyLocationArgs
+pub ratspeak_tauri::commands::location::PublishMyLocationArgs::accuracy: core::option::Option<f64>
+pub ratspeak_tauri::commands::location::PublishMyLocationArgs::altitude: core::option::Option<f64>
+pub ratspeak_tauri::commands::location::PublishMyLocationArgs::bearing: core::option::Option<f64>
+pub ratspeak_tauri::commands::location::PublishMyLocationArgs::latitude: f64
+pub ratspeak_tauri::commands::location::PublishMyLocationArgs::longitude: f64
+pub ratspeak_tauri::commands::location::PublishMyLocationArgs::speed: core::option::Option<f64>
+pub struct ratspeak_tauri::commands::location::StartLocationShareArgs
+pub ratspeak_tauri::commands::location::StartLocationShareArgs::hash: alloc::string::String
+pub ratspeak_tauri::commands::location::StartLocationShareArgs::interval_secs: core::option::Option<u32>
+pub ratspeak_tauri::commands::location::StartLocationShareArgs::minutes: core::option::Option<u32>
+pub ratspeak_tauri::commands::location::StartLocationShareArgs::precision: core::option::Option<alloc::string::String>
+pub async fn ratspeak_tauri::commands::location::api_shared_locations(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::location::forget_contact_location(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::location::ContactLocationArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::location::forget_my_location() -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::location::publish_fix(&alloc::sync::Arc<ratspeak_runtime::state::AppState>, ratspeak_tauri::commands::location::PublishMyLocationArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::location::publish_my_location(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::location::PublishMyLocationArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::location::set_map_enabled(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, bool) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::location::set_map_tiles_enabled(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, bool) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::location::start_location_share(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::location::StartLocationShareArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::location::stop_location_share(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::location::ContactLocationArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub mod ratspeak_tauri::commands::map_tiles
+pub struct ratspeak_tauri::commands::map_tiles::MapRegionAddArgs
+pub ratspeak_tauri::commands::map_tiles::MapRegionAddArgs::east: f64
+pub ratspeak_tauri::commands::map_tiles::MapRegionAddArgs::max_zoom: u32
+pub ratspeak_tauri::commands::map_tiles::MapRegionAddArgs::name: alloc::string::String
+pub ratspeak_tauri::commands::map_tiles::MapRegionAddArgs::north: f64
+pub ratspeak_tauri::commands::map_tiles::MapRegionAddArgs::south: f64
+pub ratspeak_tauri::commands::map_tiles::MapRegionAddArgs::west: f64
+pub struct ratspeak_tauri::commands::map_tiles::MapRegionDeleteArgs
+pub ratspeak_tauri::commands::map_tiles::MapRegionDeleteArgs::id: alloc::string::String
+pub struct ratspeak_tauri::commands::map_tiles::MapRegionRenameArgs
+pub ratspeak_tauri::commands::map_tiles::MapRegionRenameArgs::id: alloc::string::String
+pub ratspeak_tauri::commands::map_tiles::MapRegionRenameArgs::name: alloc::string::String
+pub struct ratspeak_tauri::commands::map_tiles::MapTileStoreArgs
+pub ratspeak_tauri::commands::map_tiles::MapTileStoreArgs::data: alloc::string::String
+pub ratspeak_tauri::commands::map_tiles::MapTileStoreArgs::x: u32
+pub ratspeak_tauri::commands::map_tiles::MapTileStoreArgs::y: u32
+pub ratspeak_tauri::commands::map_tiles::MapTileStoreArgs::z: u32
+pub struct ratspeak_tauri::commands::map_tiles::MapTilesStatusArgs
+pub ratspeak_tauri::commands::map_tiles::MapTilesStatusArgs::max_age_secs: u64
+pub ratspeak_tauri::commands::map_tiles::MapTilesStatusArgs::tiles: alloc::vec::Vec<[u32; 3]>
+pub struct ratspeak_tauri::commands::map_tiles::Region
+pub ratspeak_tauri::commands::map_tiles::Region::created_at: u64
+pub ratspeak_tauri::commands::map_tiles::Region::east: f64
+pub ratspeak_tauri::commands::map_tiles::Region::id: alloc::string::String
+pub ratspeak_tauri::commands::map_tiles::Region::max_zoom: u8
+pub ratspeak_tauri::commands::map_tiles::Region::name: alloc::string::String
+pub ratspeak_tauri::commands::map_tiles::Region::north: f64
+pub ratspeak_tauri::commands::map_tiles::Region::south: f64
+pub ratspeak_tauri::commands::map_tiles::Region::west: f64
+pub struct ratspeak_tauri::commands::map_tiles::RegionUsage
+pub ratspeak_tauri::commands::map_tiles::RegionUsage::bytes: u64
+pub ratspeak_tauri::commands::map_tiles::RegionUsage::saved_tiles: u64
+pub ratspeak_tauri::commands::map_tiles::RegionUsage::tiles: u64
+pub struct ratspeak_tauri::commands::map_tiles::Tally
+pub ratspeak_tauri::commands::map_tiles::Tally::bytes: u64
+pub ratspeak_tauri::commands::map_tiles::Tally::loose_bytes: u64
+pub ratspeak_tauri::commands::map_tiles::Tally::per_area: alloc::vec::Vec<(u64, u64)>
+pub ratspeak_tauri::commands::map_tiles::Tally::region_bytes: u64
+pub ratspeak_tauri::commands::map_tiles::Tally::tiles: u64
+pub struct ratspeak_tauri::commands::map_tiles::TileId
+pub ratspeak_tauri::commands::map_tiles::TileId::x: u32
+pub ratspeak_tauri::commands::map_tiles::TileId::y: u32
+pub ratspeak_tauri::commands::map_tiles::TileId::z: u8
+impl ratspeak_tauri::commands::map_tiles::TileId
+pub fn ratspeak_tauri::commands::map_tiles::TileId::new(u32, u32, u32) -> core::option::Option<Self>
+pub const ratspeak_tauri::commands::map_tiles::MAX_REGIONS: usize
+pub const ratspeak_tauri::commands::map_tiles::MAX_REGION_TILES: u64
+pub const ratspeak_tauri::commands::map_tiles::MAX_TOTAL_BYTES: u64
+pub const ratspeak_tauri::commands::map_tiles::MAX_ZOOM: u8
+pub const ratspeak_tauri::commands::map_tiles::SCHEME: &str
+pub const ratspeak_tauri::commands::map_tiles::TILE_DIR: &str
+pub fn ratspeak_tauri::commands::map_tiles::add_region(&std::path::Path, &ratspeak_tauri::commands::map_tiles::MapRegionAddArgs) -> ratspeak_tauri::error::AppResult<ratspeak_tauri::commands::map_tiles::Region>
+pub fn ratspeak_tauri::commands::map_tiles::clear(&std::path::Path) -> core::result::Result<(), alloc::string::String>
+pub fn ratspeak_tauri::commands::map_tiles::clear_viewed(&std::path::Path)
+pub fn ratspeak_tauri::commands::map_tiles::delete_region(&std::path::Path, &str) -> ratspeak_tauri::error::AppResult<()>
+pub fn ratspeak_tauri::commands::map_tiles::list_regions(&std::path::Path) -> alloc::vec::Vec<(ratspeak_tauri::commands::map_tiles::Region, ratspeak_tauri::commands::map_tiles::RegionUsage)>
+pub async fn ratspeak_tauri::commands::map_tiles::map_region_add(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::map_tiles::MapRegionAddArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::map_tiles::map_region_delete(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::map_tiles::MapRegionDeleteArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::map_tiles::map_region_rename(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::map_tiles::MapRegionRenameArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::map_tiles::map_regions_list(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::map_tiles::map_tile_store(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::map_tiles::MapTileStoreArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::map_tiles::map_tiles_clear(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::map_tiles::map_tiles_status(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::commands::map_tiles::MapTilesStatusArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub async fn ratspeak_tauri::commands::map_tiles::map_tiles_usage(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub fn ratspeak_tauri::commands::map_tiles::parse_tile_path(&str) -> core::option::Option<ratspeak_tauri::commands::map_tiles::TileId>
+pub fn ratspeak_tauri::commands::map_tiles::rename_region(&std::path::Path, &str, &str) -> ratspeak_tauri::error::AppResult<ratspeak_tauri::commands::map_tiles::Region>
+pub fn ratspeak_tauri::commands::map_tiles::serve_tile(&std::path::Path, &str) -> core::option::Option<alloc::vec::Vec<u8>>
+pub fn ratspeak_tauri::commands::map_tiles::set_tile_root(std::path::PathBuf)
+pub fn ratspeak_tauri::commands::map_tiles::store_tile(&std::path::Path, ratspeak_tauri::commands::map_tiles::TileId, &[u8]) -> core::result::Result<(), alloc::string::String>
+pub fn ratspeak_tauri::commands::map_tiles::tile_root(&std::path::Path) -> std::path::PathBuf
+pub fn ratspeak_tauri::commands::map_tiles::tiles_to_fetch(&std::path::Path, &[ratspeak_tauri::commands::map_tiles::TileId], core::time::Duration) -> alloc::vec::Vec<ratspeak_tauri::commands::map_tiles::TileId>
+pub fn ratspeak_tauri::commands::map_tiles::usage(&std::path::Path) -> ratspeak_tauri::commands::map_tiles::Tally
 pub mod ratspeak_tauri::commands::messaging
 pub struct ratspeak_tauri::commands::messaging::AppendAttachmentStageArgs
 pub ratspeak_tauri::commands::messaging::AppendAttachmentStageArgs::data_base64: alloc::string::String

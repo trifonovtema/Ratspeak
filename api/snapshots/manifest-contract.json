@@ -187,6 +187,40 @@
           "sourceKind": "registry"
         },
         {
+          "name": "objc2-core-location",
+          "rename": null,
+          "kind": null,
+          "target": "cfg(any(target_os = \"macos\", target_os = \"ios\"))",
+          "requirement": "^0.3",
+          "optional": false,
+          "defaultFeatures": false,
+          "features": [
+            "CLLocation",
+            "CLLocationManager",
+            "CLLocationManagerDelegate",
+            "std"
+          ],
+          "sourceKind": "registry"
+        },
+        {
+          "name": "objc2-foundation",
+          "rename": null,
+          "kind": null,
+          "target": "cfg(any(target_os = \"macos\", target_os = \"ios\"))",
+          "requirement": "^0.3",
+          "optional": false,
+          "defaultFeatures": false,
+          "features": [
+            "NSArray",
+            "NSBundle",
+            "NSError",
+            "NSObject",
+            "NSString",
+            "std"
+          ],
+          "sourceKind": "registry"
+        },
+        {
           "name": "arboard",
           "rename": null,
           "kind": null,
@@ -1325,6 +1359,17 @@
           "kind": null,
           "target": null,
           "requirement": "^1",
+          "optional": false,
+          "defaultFeatures": true,
+          "features": [],
+          "sourceKind": "registry"
+        },
+        {
+          "name": "flate2",
+          "rename": null,
+          "kind": null,
+          "target": null,
+          "requirement": "^1.1",
           "optional": false,
           "defaultFeatures": true,
           "features": [],
