@@ -8,7 +8,20 @@ const path = require('path');
 const vm = require('vm');
 
 const js = (name) => path.join(__dirname, '..', '..', 'dashboard', 'static', 'js', name);
-const code = require(js('setup_code.js'));
+// The code works without a page: run it as the app loads it, with no document.
+function loadCode() {
+    const context = { window: {}, TextEncoder, TextDecoder, btoa, atob };
+    vm.runInNewContext(fs.readFileSync(js('setup_code.js'), 'utf8'), context, { filename: 'setup_code.js' });
+    // Objects made in the sandbox are compared as plain data.
+    const plain = (value) => (value && typeof value === 'object' ? JSON.parse(JSON.stringify(value)) : value);
+    const api = context.window.RS.setupCode;
+    const out = {};
+    Object.keys(api).forEach((name) => {
+        out[name] = typeof api[name] === 'function' ? (...args) => plain(api[name](...args)) : api[name];
+    });
+    return out;
+}
+const code = loadCode();
 
 function wire(obj) {
     return code.PREFIX + 'v=1&d=' + Buffer.from(JSON.stringify(obj)).toString('base64url');
@@ -52,6 +65,21 @@ assert.strictEqual(code.decode('  ' + uri + '\n').servers.length, 2);
 // What a receiver refuses.
 refuses('https://example.org/?v=1', /isn.t a Ratspeak setup code/);
 refuses('ratspeak://setup?v=2&d=e30', /newer Ratspeak/);
+// A link another app re-encoded still reads; a mangled one is damaged, not new.
+assert.strictEqual(code.decode(uri.replace('v=1', 'v=%31').replace(/[-_]/g, (c) => '%' + c.charCodeAt(0).toString(16))).servers.length, 2);
+refuses('ratspeak://setup?d=e30', /damaged/);
+refuses('ratspeak://setup?v=one&d=e30', /damaged/);
+refuses('ratspeak://setup?v=1&d=%E0%A4%A', /damaged/);
+// Only real host names and addresses.
+for (const host of [':::', '[::1', 'a..b', '-a.example', '1:2:3:4:5:6:7:8:9', '1::2::3', 'g::1', 'a_b.example']) {
+    refuses(wire({ s: [{ h: host, p: 1 }] }), /server address/);
+}
+for (const host of ['::1', '[::1]', 'fe80::1', '2001:db8::8a2e:370:7334', '1:2:3:4:5:6:7:8', '::ffff:192.0.2.1',
+    '203.0.113.7', 'rns.example.org', 'abc.b32.i2p', 'x.onion', 'localhost']) {
+    assert.strictEqual(code.decode(wire({ s: [{ h: host, p: 1 }] })).servers[0].host, host);
+}
+// Marks that reorder text are dropped from names, so one cannot pose as another.
+assert.strictEqual(code.decode(wire({ s: [{ h: 'a.example', p: 1, n: 'Hub\u202Egnp.exe' }] })).servers[0].name, 'Hubgnp.exe');
 refuses('ratspeak://setup?v=1&d=%%%', /damaged/);
 refuses(wire({}), /holds no settings/);
 refuses(wire([1, 2]), /damaged/);

@@ -10,8 +10,31 @@
     var MAX_CHARS = 4096;
     var MAX_SERVERS = 8;
     var HASH_RE = /^[0-9a-f]{32}$/;
-    // Host names, IPv4, bracketed or bare IPv6, and .i2p/.onion names.
-    var HOST_RE = /^[A-Za-z0-9._:\-\[\]]{1,253}$/;
+    // Host names (.i2p and .onion included) and IPv4 addresses.
+    var NAME_RE = /^(?=.{1,253}\.?$)[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*\.?$/;
+    // Marks that reorder text on screen: a name could pose as another one.
+    var BIDI_RE = /[\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
+
+    // An IPv6 address, bare or in brackets, with at most one "::".
+    function isIPv6(host) {
+        var h = host.charAt(0) === '[' && host.charAt(host.length - 1) === ']' ? host.slice(1, -1) : host;
+        if (!/^[0-9A-Fa-f:.]{2,45}$/.test(h) || h.indexOf(':') < 0) return false;
+        var halves = h.split('::');
+        if (halves.length > 2) return false;
+        var groups = [];
+        halves.forEach(function(half) { if (half) groups = groups.concat(half.split(':')); });
+        var last = groups[groups.length - 1] || '';
+        var v4 = last.indexOf('.') >= 0;
+        if (v4 && !/^(25[0-5]|2[0-4]\d|1?\d?\d)(\.(25[0-5]|2[0-4]\d|1?\d?\d)){3}$/.test(last)) return false;
+        var hex = v4 ? groups.slice(0, -1) : groups;
+        if (!hex.every(function(g) { return /^[0-9A-Fa-f]{1,4}$/.test(g); })) return false;
+        var count = hex.length + (v4 ? 2 : 0);
+        return halves.length === 2 ? count < 8 : count === 8;
+    }
+
+    function validHost(host) {
+        return NAME_RE.test(host) || isIPv6(host);
+    }
 
     // ---- the code itself (no DOM; scripts/dashboard/test_setup_code.js) ----
 
@@ -38,7 +61,7 @@
         if (typeof value !== 'string') throw new Error('bad text');
         // eslint-disable-next-line no-control-regex
         if (/[\u0000-\u001f\u007f]/.test(value)) throw new Error('bad text');
-        var text = value.trim();
+        var text = value.replace(BIDI_RE, '').trim();
         if (text.length > max) throw new Error('text too long');
         return text;
     }
@@ -46,7 +69,7 @@
     function cleanServer(raw) {
         if (!raw || typeof raw !== 'object') throw new Error('bad server');
         var host = typeof raw.h === 'string' ? raw.h.trim() : '';
-        if (!HOST_RE.test(host)) throw new Error('A server address in this code is not valid.');
+        if (!validHost(host)) throw new Error('A server address in this code is not valid.');
         var port = raw.p;
         if (typeof port !== 'number' || port % 1 !== 0 || port < 1 || port > 65535) {
             throw new Error('A server port in this code is not valid.');
@@ -113,11 +136,19 @@
         var uri = typeof text === 'string' ? text.trim() : '';
         if (!isSetupCode(uri)) throw new Error('That isn’t a Ratspeak setup code.');
         if (uri.length > MAX_CHARS) throw new Error('This setup code is too long.');
+        var damaged = new Error('This setup code is damaged. Ask for it again.');
         var params = {};
         uri.slice(PREFIX.length).split('&').forEach(function(pair) {
             var eq = pair.indexOf('=');
-            if (eq > 0) params[pair.slice(0, eq)] = pair.slice(eq + 1);
+            if (eq <= 0) return;
+            // A link some app re-encoded (%3D, %31) still reads.
+            try {
+                params[decodeURIComponent(pair.slice(0, eq))] = decodeURIComponent(pair.slice(eq + 1));
+            } catch (_) {
+                throw damaged;
+            }
         });
+        if (!/^[1-9]\d{0,3}$/.test(params.v || '')) throw damaged;
         if (params.v !== VERSION) throw new Error('This setup code is from a newer Ratspeak. Update the app and try again.');
         var wire;
         try {
@@ -214,7 +245,9 @@
         return a.mode !== 'manual' || a.node === b.node;
     }
 
-    var core = {
+    // The code itself works without a page; the screens below add to it.
+    var RS = root.RS = root.RS || {};
+    var api = RS.setupCode = {
         PREFIX: PREFIX,
         encode: encode,
         decode: decode,
@@ -224,19 +257,11 @@
         sameInbox: sameInbox,
         serverReach: serverReach,
     };
-
-    if (typeof module !== 'undefined' && module.exports) module.exports = core;
-    if (!root || !root.document) return;
+    if (!root.document) return;
 
     // ---- screens ----
 
-    var RS = root.RS = root.RS || {};
-
-    function esc(value) {
-        return String(value == null ? '' : value).replace(/[&<>"']/g, function(c) {
-            return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', '\'': '&#39;' }[c];
-        });
-    }
+    function esc(value) { return RS.kit.esc(value); }
 
     function toast(text, kind) {
         if (typeof root.showToast === 'function') root.showToast(text, kind || 'toast-info', 3500);
@@ -668,14 +693,9 @@
         if (scan) scan.addEventListener('click', function() { openScanner(); });
     }
 
-    RS.setupCode = {
-        encode: encode,
-        decode: decode,
-        isSetupCode: isSetupCode,
-        openShare: openShare,
-        openPreview: openPreview,
-        openScanner: openScanner,
-    };
+    api.openShare = openShare;
+    api.openPreview = openPreview;
+    api.openScanner = openScanner;
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bindSettings);
     else bindSettings();
-})(typeof window !== 'undefined' ? window : null);
+})(window);
