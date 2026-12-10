@@ -3,6 +3,7 @@
 
 pub mod admission;
 pub mod db;
+pub mod locations;
 pub mod static_nodes;
 pub mod write_error;
 

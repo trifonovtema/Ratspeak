@@ -338,6 +338,10 @@ pub fn init_schema(pool: &DbPool) -> Result<(), Box<dyn std::error::Error + Send
     tx.execute_batch(CHANNEL_HISTORY_SCHEMA_SQL)?;
     tx.execute_batch(CHANNEL_ROOM_STATE_SCHEMA_SQL)?;
     tx.execute_batch(CHANNEL_PARTICIPANT_OBSERVATION_SCHEMA_SQL)?;
+    // Shared locations keep no schema version of their own: their tables are
+    // created here on every start and only ever change idempotently, so the
+    // version stays upstream's to number.
+    tx.execute_batch(crate::locations::SCHEMA_SQL)?;
     reconcile_channel_history_usage(&tx)?;
 
     let count: i64 = tx.query_row("SELECT COUNT(*) FROM schema_version", [], |row| row.get(0))?;
@@ -2512,6 +2516,8 @@ pub fn update_identity_status(pool: &DbPool, hash_hex: &str, status: &str) -> Re
 /// Inventory-checked in tests: a new user-data table must be added here (or
 /// explicitly exempted in the test) before it can ship.
 pub const RESET_TABLES: &[&str] = &[
+    "contact_locations",
+    "location_shares",
     "lxmf_inbound_receipts",
     "lxmf_inbound_effects",
     "lxmf_user_deleted",
@@ -2651,6 +2657,14 @@ const IDENTITY_CASCADE: &[(&str, &str)] = &[
         "DELETE FROM conversation_voice_formats WHERE identity_id = ?1",
     ),
     (
+        "contact_locations",
+        "DELETE FROM contact_locations WHERE identity_id = ?1",
+    ),
+    (
+        "location_shares",
+        "DELETE FROM location_shares WHERE identity_id = ?1",
+    ),
+    (
         "conversation_threads",
         "DELETE FROM conversation_threads WHERE identity_id = ?1",
     ),
@@ -2774,6 +2788,8 @@ pub fn delete_contact(pool: &DbPool, dest_hash: &str, identity_id: &str) {
         params![dest_hash, identity_id],
     )
     .or_report("delete_contact");
+    // A removed contact gets no more of our location, and leaves the map.
+    crate::locations::forget_contact(&conn, identity_id, dest_hash);
 }
 
 // `row_to_contact` reads these positions.
@@ -3207,6 +3223,9 @@ pub fn block_contact(pool: &DbPool, dest_hash: &str, display_name: &str, identit
         "INSERT OR REPLACE INTO blocked_contacts (dest_hash, identity_id, display_name, blocked_at) VALUES (?1, ?2, ?3, ?4)",
         params![dest_hash, identity_id, display_name, now_ts()],
     ).or_report("block_contact");
+    // A blocked contact gets no more of our location, and an unblock does
+    // not quietly start sharing again.
+    crate::locations::forget_contact(&conn, identity_id, dest_hash);
 }
 
 pub fn unblock_contact(pool: &DbPool, dest_hash: &str, identity_id: &str) {
@@ -10945,6 +10964,7 @@ pub fn clear_all_contacts(pool: &DbPool, identity_id: &str) {
         params![identity_id],
     )
     .or_report("clear_all_contacts");
+    crate::locations::forget_all_contacts(&conn, identity_id);
 }
 
 pub fn get_database_stats(pool: &DbPool) -> serde_json::Value {
