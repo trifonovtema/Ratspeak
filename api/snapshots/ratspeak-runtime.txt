@@ -1563,6 +1563,7 @@ pub fn ratspeak_runtime::location::LocationFix::is_plausible(&self) -> bool
 pub const ratspeak_runtime::location::CONTACT_LOCATION_EVENT: &str
 pub const ratspeak_runtime::location::FOLLOW_UP_SECS: f64
 pub const ratspeak_runtime::location::INBOX_EVERY_SECS: f64
+pub const ratspeak_runtime::location::INBOX_MAX_EVERY_SECS: f64
 pub const ratspeak_runtime::location::LOCATION_SHARES_EVENT: &str
 pub fn ratspeak_runtime::location::decode_telemetry(&[u8]) -> core::option::Option<ratspeak_runtime::location::LocationFix>
 pub fn ratspeak_runtime::location::distance_m(&ratspeak_runtime::location::LocationFix, &ratspeak_runtime::location::LocationFix) -> f64

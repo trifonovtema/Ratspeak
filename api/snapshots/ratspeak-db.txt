@@ -572,6 +572,10 @@ pub fn ratspeak_db::db::voice_message_format(&ratspeak_db::DbPool, &str, &str) -
 pub fn ratspeak_db::db::waiting_queues(&ratspeak_db::DbPool, &str) -> core::result::Result<alloc::vec::Vec<ratspeak_db::WaitingQueue>, alloc::string::String>
 pub type ratspeak_db::db::DbPool = r2d2::Pool<r2d2_sqlite::SqliteConnectionManager>
 pub mod ratspeak_db::locations
+pub enum ratspeak_db::locations::ShareStart
+pub ratspeak_db::locations::ShareStart::MapOff
+pub ratspeak_db::locations::ShareStart::NotAContact
+pub ratspeak_db::locations::ShareStart::Started
 pub struct ratspeak_db::locations::ContactLocation
 pub ratspeak_db::locations::ContactLocation::accuracy: f64
 pub ratspeak_db::locations::ContactLocation::altitude: f64
@@ -591,6 +595,7 @@ pub ratspeak_db::locations::LocationShare::interval_secs: u32
 pub ratspeak_db::locations::LocationShare::last_sent_at: core::option::Option<f64>
 pub ratspeak_db::locations::LocationShare::precision: alloc::string::String
 pub ratspeak_db::locations::LocationShare::started_at: f64
+pub const ratspeak_db::locations::MAP_ENABLED_SETTING: &str
 pub const ratspeak_db::locations::MAX_SHARE_INTERVAL_SECS: u32
 pub const ratspeak_db::locations::MIN_SHARE_INTERVAL_SECS: u32
 pub fn ratspeak_db::locations::claim_location_share_send(&ratspeak_db::DbPool, &str, &str, f64, bool) -> core::result::Result<core::option::Option<core::option::Option<f64>>, alloc::string::String>
@@ -602,7 +607,8 @@ pub fn ratspeak_db::locations::location_shares(&ratspeak_db::DbPool, &str, f64) 
 pub fn ratspeak_db::locations::release_location_share_send(&ratspeak_db::DbPool, &str, &str, f64, core::option::Option<f64>) -> core::result::Result<(), alloc::string::String>
 pub fn ratspeak_db::locations::save_contact_location(&ratspeak_db::DbPool, &str, &ratspeak_db::locations::ContactLocation) -> core::result::Result<bool, alloc::string::String>
 pub fn ratspeak_db::locations::set_location_share(&ratspeak_db::DbPool, &str, &str, &str, f64, core::option::Option<f64>, u32) -> core::result::Result<(), alloc::string::String>
-pub fn ratspeak_db::locations::stop_all_location_shares(&ratspeak_db::DbPool) -> core::result::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String)>, alloc::string::String>
+pub fn ratspeak_db::locations::set_map_enabled(&ratspeak_db::DbPool, bool) -> core::result::Result<alloc::vec::Vec<(alloc::string::String, alloc::string::String)>, alloc::string::String>
+pub fn ratspeak_db::locations::start_location_share(&ratspeak_db::DbPool, &str, &str, &str, f64, core::option::Option<f64>, u32) -> core::result::Result<ratspeak_db::locations::ShareStart, alloc::string::String>
 pub fn ratspeak_db::locations::stop_location_share(&ratspeak_db::DbPool, &str, &str) -> core::result::Result<(), alloc::string::String>
 pub mod ratspeak_db::static_nodes
 pub struct ratspeak_db::static_nodes::StaticPropNode
