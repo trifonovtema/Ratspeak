@@ -76,8 +76,11 @@ fn map_tile_and_region_commands_are_registered_and_gated() {
             );
         }
     }
-    assert!(shell.contains(r#".header("Content-Type", "application/x-protobuf")"#));
-    assert!(shell.contains(r#".header("Access-Control-Allow-Origin", "*")"#));
+    // Saved tiles come from disk through their own scheme.
+    let scheme = read("src-tauri/src/map_tile_scheme.rs");
+    assert!(shell.contains("let builder = map_tile_scheme::install(builder);"));
+    assert!(scheme.contains(r#".header("Content-Type", "application/x-protobuf")"#));
+    assert!(scheme.contains(r#".header("Access-Control-Allow-Origin", "*")"#));
 }
 
 /// The Map page is off until turned on in Settings: the setting defaults to
