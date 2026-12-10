@@ -451,37 +451,3 @@ html.net-reduce .netmap-ribbon.is-entering > *, html.net-reduce .netmap-node.is-
 .netmap-insp-head { position: sticky; top: 0; z-index: 2; }
 /* No live traffic: the strip's slot stays reserved and empty, so the first connection doesn't move the map. */
 .netmap-ribbon.is-empty { border-top-color: transparent; background: transparent; }
-
-/* Setup codes (setup_code.js): the settings a code holds, each with its
-   checkbox, the QR and link to send, and what applying did. */
-.setup-code-lead { margin: 0 0 12px; }
-.setup-code-dialog .ui-section-title { margin: 16px 0 4px; }
-.setup-code-row { padding: 8px 0; }
-.setup-code-row.is-disabled { cursor: default; opacity: .7; }
-.setup-code-row-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.setup-code-row-title { font-weight: 600; overflow-wrap: anywhere; }
-.setup-code-row-detail { color: var(--text-secondary); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.setup-code-row-detail .mono, .setup-code-link, .setup-code-raw pre { font-size: var(--text-xs); }
-.setup-code-reveal { padding: 0; border: 0; background: none; color: var(--accent); font: inherit; cursor: pointer; }
-.setup-code-secret, .setup-code-trust { margin-top: 12px; }
-.setup-code-qr-shell { display: flex; justify-content: center; margin: 16px 0 8px; }
-.setup-code-qr { display: block; width: 240px; max-width: 100%; height: auto; border-radius: var(--radius-control); background: #fff; image-rendering: pixelated; }
-.setup-code-link { padding: 8px 10px; border-radius: var(--radius-control); background: var(--surface-sunken); color: var(--text-secondary); overflow-wrap: anywhere; user-select: all; -webkit-user-select: all; }
-.setup-code-raw { margin-top: 12px; color: var(--text-secondary); font-size: var(--text-sm); }
-.setup-code-raw summary { cursor: pointer; }
-.setup-code-raw pre { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--radius-control); background: var(--surface-sunken); white-space: pre-wrap; overflow-wrap: anywhere; }
-.setup-code-results { margin: 0; padding: 0; list-style: none; }
-.setup-code-results li { display: flex; align-items: flex-start; gap: 10px; padding: 8px 0; }
-.setup-code-results li .ui-ico { flex: 0 0 auto; width: 18px; height: 18px; margin-top: 2px; }
-.setup-code-results li.is-ok .ui-ico { color: var(--status-online); }
-.setup-code-results li.is-failed .ui-ico { color: var(--status-error); }
-.setup-code-results li span { color: var(--text-secondary); font-size: var(--text-sm); }
-.setup-code-results li b { color: var(--text-primary); font-size: var(--text-base); font-weight: 600; }
-.setup-code-dialog [hidden] { display: none !important; }
-/* Phone: Copy link on top, Share and Save QR side by side under it. */
-@media (max-width: 768px) {
-    .setup-code-share .ui-dialog-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-    .setup-code-share .ui-dialog-foot > .ui-btn { width: 100%; margin: 0; }
-    .setup-code-share .ui-dialog-foot > .ui-btn--primary { grid-column: 1 / -1; order: -1; }
-    .setup-code-share .ui-dialog-foot > .ui-btn:only-child { grid-column: 1 / -1; }
-}
