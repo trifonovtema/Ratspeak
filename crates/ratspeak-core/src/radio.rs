@@ -1,7 +1,9 @@
 use serde::Serialize;
 
-pub const DEFAULT_RNODE_REGION_KEY: &str = "americas";
-pub const DEFAULT_RNODE_PRESET_KEY: &str = "medium_fast";
+// This fork defaults to the radio settings of its Heltec V4 boards
+// (../rnode-urns, ratspeak/README.md "Radio settings").
+pub const DEFAULT_RNODE_REGION_KEY: &str = "europe";
+pub const DEFAULT_RNODE_PRESET_KEY: &str = "heltec_v4";
 pub const RNODE_FREQUENCY_MIN_HZ: u64 = 137_000_000;
 pub const RNODE_FREQUENCY_MAX_HZ: u64 = 3_000_000_000;
 pub const RNODE_BANDWIDTH_MIN_HZ: u64 = 7_800;
@@ -82,7 +84,8 @@ pub const RNODE_REGIONS: &[RnodeRegion] = &[
         label: "Europe (868 MHz)",
         min: 863_000_000,
         max: 870_000_000,
-        frequency: 868_000_000,
+        // The fork's boards: inside 868.7-869.2 MHz (25 mW, 0.1% duty cycle).
+        frequency: 868_825_000,
         airtime_limit_long: Some(1.0),
         airtime_limit_short: None,
     },
@@ -116,6 +119,15 @@ pub const RNODE_REGIONS: &[RnodeRegion] = &[
 ];
 
 pub const RNODE_PRESETS: &[RnodePreset] = &[
+    RnodePreset {
+        key: "heltec_v4",
+        label: "Heltec V4 boards",
+        description: "This fork's boards. SF7, 125 kHz, CR 7, 14 dBm.",
+        spreading_factor: 7,
+        bandwidth: 125_000,
+        coding_rate: 7,
+        tx_power: 14,
+    },
     RnodePreset {
         key: "medium_fast",
         label: "Medium Fast",
@@ -292,11 +304,11 @@ mod tests {
         assert_eq!(
             default_rnode_params(),
             RnodeParams {
-                frequency: 915_000_000,
-                bandwidth: 250_000,
-                spreading_factor: 9,
-                coding_rate: 5,
-                tx_power: 17,
+                frequency: 868_825_000,
+                bandwidth: 125_000,
+                spreading_factor: 7,
+                coding_rate: 7,
+                tx_power: 14,
             }
         );
     }

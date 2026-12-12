@@ -760,11 +760,11 @@ function _rnodeApplyRegionToFrequency(regionKey) {
 }
 
 function _rnodeSelectedRegionKey() {
-    return _netdlgSelectGet('rnode-region') || _rnodeCatalogDefaults.region || 'americas';
+    return _netdlgSelectGet('rnode-region') || _rnodeCatalogDefaults.region || 'europe';
 }
 
 function _rnodeSelectedPresetKey() {
-    return _netdlgSelectGet('rnode-preset') || _rnodeCatalogDefaults.preset || 'medium_fast';
+    return _netdlgSelectGet('rnode-preset') || _rnodeCatalogDefaults.preset || 'heltec_v4';
 }
 
 // Empty input = no duty-cycle limit; returns null for empty, NaN for garbage.
@@ -1047,8 +1047,8 @@ function _rnodeRefreshPresetFromAdvanced() {
 }
 
 function _rnodeApplyRadioControls(regionKey, presetKey, freq, bw, sf, cr, tx, openAdvanced) {
-    _netdlgSelectSet('rnode-region', regionKey || _rnodeCatalogDefaults.region || 'americas');
-    _netdlgSelectSet('rnode-preset', presetKey || _rnodeCatalogDefaults.preset || 'medium_fast');
+    _netdlgSelectSet('rnode-region', regionKey || _rnodeCatalogDefaults.region || 'europe');
+    _netdlgSelectSet('rnode-preset', presetKey || _rnodeCatalogDefaults.preset || 'heltec_v4');
     _rnodeSetFrequency(freq);
     _rnodeSetAdvancedParams(bw, sf, cr, tx);
     _netdlgSetDisclosure('rnode-advanced', !!openAdvanced);
@@ -1056,14 +1056,14 @@ function _rnodeApplyRadioControls(regionKey, presetKey, freq, bw, sf, cr, tx, op
 }
 
 function _rnodeApplyDefaultRadioControls() {
-    var regionKey = _rnodeCatalogDefaults.region || 'americas';
-    var presetKey = _rnodeCatalogDefaults.preset || 'medium_fast';
+    var regionKey = _rnodeCatalogDefaults.region || 'europe';
+    var presetKey = _rnodeCatalogDefaults.preset || 'heltec_v4';
     var region = _rnodeRegions && _rnodeRegions[regionKey];
     var preset = _rnodePresets && _rnodePresets[presetKey];
     _rnodeApplyRadioControls(
         regionKey,
         presetKey,
-        region ? region.freq : 915000000,
+        region ? region.freq : 868825000,
         preset ? preset.bw : 250000,
         preset ? preset.sf : 9,
         preset ? preset.cr : 5,
@@ -1465,7 +1465,7 @@ function openRnodeModal(mode, editIface, prefill) {
     _rnodeSetInterfaceMode(_rnodeInitialInterfaceMode(editIface));
     _rnodeResetPublicMap();
     if (editIface) {
-        var freq = _ifaceInt(editIface, 'frequency', 915000000);
+        var freq = _ifaceInt(editIface, 'frequency', 868825000);
         var bw = _ifaceInt(editIface, 'bandwidth', 250000);
         var sf = _ifaceInt(editIface, 'spreadingfactor', 9);
         var cr = _ifaceInt(editIface, 'codingrate', 5);
@@ -1831,7 +1831,7 @@ function renderBleDeviceList(devices) {
 
 var _rnodePresets = {};
 var _rnodeRegions = {};
-var _rnodeCatalogDefaults = { region: 'americas', preset: 'medium_fast' };
+var _rnodeCatalogDefaults = { region: 'europe', preset: 'heltec_v4' };
 var _rnodeRadioLimits = {
     frequencyMin: 137000000,
     frequencyMax: 3000000000,

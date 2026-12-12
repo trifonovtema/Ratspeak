@@ -10350,7 +10350,7 @@ mod backbone_args_tests {
         })
         .expect("keyed catalog params");
 
-        assert_eq!(radio.frequency, 868_000_000);
+        assert_eq!(radio.frequency, 868_825_000);
         assert_eq!(radio.bandwidth, 125_000);
         assert_eq!(radio.spreading_factor, 11);
         assert_eq!(radio.coding_rate, 8);
