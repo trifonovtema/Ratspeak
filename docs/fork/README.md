@@ -65,6 +65,7 @@ ratspeak/
 | Background location | shares keep going with the app in the background: Core Location on Apple, the foreground service on Android | `src-tauri/src/device_location.rs`, `RatspeakService.kt` |
 | Map | a Map page with where contacts are, on an offline world map plus detailed tiles and saved areas; a sheet on the phone; turning the Map off ends every share and forgets every pin | `dashboard/static/js/map_view.js`, `crates/ratspeak-tauri/src/commands/map_tiles.rs`, `src-tauri/src/map_tile_scheme.rs` |
 | Setup codes | servers, the Offline Inbox and options shared as a QR code, a `ratspeak://setup` link or text, reviewed before they apply | `dashboard/static/js/setup_code.js`, `src-tauri/src/setup_deep_link.rs` |
+| Radio defaults | a new LoRa radio starts on the boards' settings: region Europe at 868.825 MHz, the "Heltec V4 boards" preset (125 kHz, SF7, CR7, 14 dBm); upstream: Americas 915 MHz, Medium Fast | `crates/ratspeak-core/src/radio.rs`, `dashboard/static/js/modals.js` |
 | Announces | auto-announce every 20 minutes by default (upstream: 1 hour), with 20 minutes in the list | `crates/ratspeak-runtime/src/lib.rs`, `dashboard/static/js/settings.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
@@ -179,12 +180,12 @@ firmware fork; the boards talk over LoRa and keep relaying when a phone
 leaves. Board setup and flashing: the firmware fork's `ratspeak/README.md`.
 
 In Ratspeak add a LoRa radio (RNode) interface, pick the board over
-Bluetooth, type the code the board shows, and use the same radio settings on
-every device:
+Bluetooth and type the code the board shows. The defaults (region Europe,
+preset "Heltec V4 boards") are already the settings every device must share:
 
 | Frequency | Bandwidth | Spreading factor | Coding rate | TX power |
 |---|---|---|---|---|
-| 868.825 MHz | 125 kHz | 7 | 7 | 4 dBm indoors (up to 14) |
+| 868.825 MHz | 125 kHz | 7 | 7 | 14 dBm (25 mW, the limit for 868.7-869.2 MHz) |
 
 About 3.9 kbit/s: text and voice messages get through; live calls (Opus,
 16 kbit/s) do not.
