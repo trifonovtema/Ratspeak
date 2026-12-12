@@ -1,7 +1,7 @@
 # This fork of Ratspeak
 
 A fork of [ratspeak/Ratspeak](https://github.com/ratspeak/Ratspeak) that adds
-location sharing with a map, setup codes, and the pieces needed to run
+location sharing with a map, an emergency SOS, setup codes, and the pieces needed to run
 Ratspeak over LoRa through Heltec V4 boards. It builds as its own app,
 **Tema Ratspeak** (`dev.<your user>.ratspeak`), which installs beside the
 official Ratspeak and never touches its data.
@@ -64,13 +64,39 @@ ratspeak/
 | Location sharing | contacts share their location in LXMF telemetry, the way Sideband sends it, so it works with Sideband too; missed updates are retried and left in the Offline Inbox (a few points for a long-absent contact, not every one) | `crates/ratspeak-runtime/src/location.rs`, `crates/ratspeak-db/src/locations.rs`, `crates/ratspeak-tauri/src/commands/location.rs` |
 | Background location | shares keep going with the app in the background: Core Location on Apple, the foreground service on Android | `src-tauri/src/device_location.rs`, `RatspeakService.kt` |
 | Map | a Map page with where contacts are, on an offline world map plus detailed tiles and saved areas; a sheet on the phone; turning the Map off ends every share and forgets every pin | `dashboard/static/js/map_view.js`, `crates/ratspeak-tauri/src/commands/map_tiles.rs`, `src-tauri/src/map_tile_scheme.rs` |
+| SOS | a red SOS button (Home on a desktop, over Peers on a phone), held 3 s then a 5 s countdown, alerts the emergency contacts chosen in Settings and shares an exact location with them every 5 minutes until "I'm safe", with the Map off too and after a restart; a contact's SOS fills the screen, sounds an alarm and pulses red on the Map; see [SOS](#sos) | `crates/ratspeak-runtime/src/sos.rs`, `crates/ratspeak-tauri/src/commands/sos.rs`, `dashboard/static/js/sos.js` |
 | Setup codes | servers, the Offline Inbox and options shared as a QR code, a `ratspeak://setup` link or text, reviewed before they apply | `dashboard/static/js/setup_code.js`, `src-tauri/src/setup_deep_link.rs` |
 | Radio defaults | a new LoRa radio starts on the boards' settings: region Europe at 868.825 MHz, the "Heltec V4 boards" preset (125 kHz, SF7, CR7, 14 dBm); upstream: Americas 915 MHz, Medium Fast | `crates/ratspeak-core/src/radio.rs`, `dashboard/static/js/modals.js` |
 | Announces | auto-announce every 20 minutes by default (upstream: 1 hour), with 20 minutes in the list | `crates/ratspeak-runtime/src/lib.rs`, `dashboard/static/js/settings.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
-version of their own, so the schema number stays upstream's.
+version of their own, so the schema number stays upstream's. SOS state
+lives in the `settings` table, so it needs no schema change either.
+
+### SOS
+
+On the wire an SOS is an ordinary LXMF message, so Sideband, MeshChat and
+the boards show its text and point:
+
+- The alarm: text `SOS <local time>`, `FIELD_TELEMETRY` (0x02) with the
+  location as location sharing sends it (when the device knows one), and
+  the marker: `FIELD_CUSTOM_TYPE` (0xFB) = `ratspeak.sos`,
+  `FIELD_CUSTOM_DATA` (0xFC) = a msgpack map
+  `{"state": "active", "started_at": <unix seconds>}`.
+- Every 5 minutes, moved or not: an exact location-sharing update (empty
+  text, telemetry) carrying the same marker. It goes through location
+  sharing's retries and Offline Inbox.
+- The end: text `SOS cancelled, I'm OK` with the marker, state `cancelled`.
+
+A Ratspeak receiver raises the alarm from the marker, or from a plain text
+that reads "SOS" (a board's preset): no point then, and a text containing
+"cancel" ends it. Only messages with a verified signature count. The
+alarm clears on the cancel, or after 72 hours without an SOS update.
+
+Settings keys: `sos_contacts.<identity>` (emergency contacts),
+`sos_active` (our SOS, with the shares it took over, given back when it
+ends) and `sos_alerts.<identity>` (contacts' alarms).
 
 ## How it fits together
 
