@@ -42,7 +42,6 @@ beside them too; `make deps` does not fetch it:
 git clone git@github.com:trifonovtema/RNode_Firmware_URNS.git ../rnode-urns   # private
 ```
 
-
 ```
 ratspeak/
   Ratspeak/        this repository
@@ -95,7 +94,7 @@ Versions come from `release/dependency-set.json` (`toolchains`).
 | Rust targets | `rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android` | iPhone, `make check`, Android |
 | cargo-public-api | 0.52.0 (`cargo install cargo-public-api --version 0.52.0 --locked`) with `rustup toolchain install nightly-2026-08-01` | `make api`, `make check` |
 | Tauri CLI | 2.12.4 (`cargo install tauri-cli --version 2.12.4 --locked`) | everything |
-| Node.js | 22.22.0 (newer works for the dashboard tests) | CSS build, dashboard tests |
+| Node.js | 22.22.0 (`brew install node@22`; newer works for the dashboard tests) | CSS build, dashboard tests |
 | Xcode | 27.2 with an Apple ID added (Settings, Accounts) | Mac, iPhone |
 | Java | 17 (`brew install openjdk@17`; else set `JAVA_HOME`) | Android |
 | Android SDK + NDK | `brew install --cask android-commandlinetools`, then `sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973"` (else set `ANDROID_HOME`) | Android |
@@ -153,7 +152,7 @@ A release APK is signed with `../keys/tema-ratspeak-release.jks` and
 signed with another key cannot install over the old app. To make them once:
 
 ```bash
-mkdir -p ../keys && keytool -genkeypair -v -keystore ../keys/tema-ratspeak-release.jks \
+mkdir -p ../keys && "$(brew --prefix openjdk@17)/bin/keytool" -genkeypair -v -keystore ../keys/tema-ratspeak-release.jks \
   -alias ratspeak -keyalg RSA -keysize 4096 -validity 10000
 ```
 
@@ -197,8 +196,14 @@ make check-quick   # minutes: format, db and runtime unit tests, dashboard tests
 make check         # CI's api, test, lint and iOS clippy jobs
 ```
 
-Only CI runs the MSRV jobs (Rust 1.90 and 1.85), Android clippy and the
-Android build checks, and the Linux and Windows tests.
+`make check` leaves out CI's MSRV jobs (Rust 1.90 and 1.85; `make msrv`
+runs them after `rustup toolchain install 1.90.0 1.85.0` and `rustup target
+add --toolchain 1.85.0 thumbv7em-none-eabihf`, plus `aarch64-apple-ios-sim`
+for 1.90), Android clippy and build checks, and the Linux and Windows
+tests. GitHub runs none of CI for this fork: the workflows start only on
+`main` and `release/*`, and they check out the sibling repositories from the
+fork owner's account, which has none. Run `make msrv` before offering a
+change upstream.
 
 ## Keeping up with upstream
 
@@ -211,12 +216,18 @@ make deps && make check
 `--apply` stops at the first conflict. It compares the work branch with
 `upstream/main`, so after `git rebase --abort` it can simply run again.
 
-When upstream raises `SCHEMA_VERSION`, look at `FORK_LOCATIONS_SCHEMA_VERSION`
-in `crates/ratspeak-db/src/db.rs`: data an older fork build stamped 55 is
-mapped back to 54 only while upstream's version is 54. If upstream reaches
-55, that data has the fork tables but not upstream's 55 migration, and the
-mapping has to run it. Fixes useful upstream are worth
-offering there: every one accepted is one less commit to carry.
+Before taking an upstream sync that raises `SCHEMA_VERSION` above 54, fix
+`is_fork_locations_version()` in `crates/ratspeak-db/src/db.rs`. Older fork
+builds (the APK of Dec 10 among them) stamped their data 55 without
+upstream's 55 migration; today that data is mapped back to 54 only while
+upstream's version is 54. Once upstream has its own 55, the number and the
+`location_shares` table no longer tell the two apart (this fork adds that
+table to every database), so the check must look for something upstream's
+55 migration creates: data that lacks it goes back to 54 and gets upstream's
+migrations; data that has it is left alone. Add a test for both cases.
+
+Fixes useful upstream are worth offering there: every one accepted is one
+less commit to carry.
 
 ## Troubleshooting
 
