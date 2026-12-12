@@ -85,8 +85,10 @@ pub const RNODE_REGIONS: &[RnodeRegion] = &[
         min: 863_000_000,
         max: 870_000_000,
         // The fork's boards: inside 868.7-869.2 MHz (25 mW, 0.1% duty cycle).
+        // Airtime limits are in percent, as Reticulum's RNode settings take
+        // them. The dialog does not apply them to a new radio.
         frequency: 868_825_000,
-        airtime_limit_long: Some(1.0),
+        airtime_limit_long: Some(0.1),
         airtime_limit_short: None,
     },
     RnodeRegion {
@@ -281,6 +283,19 @@ pub fn infer_rnode_preset(
 mod tests {
     use super::*;
     use std::collections::HashSet;
+
+    // The default region's duty cycle is the 868.7-869.2 MHz sub-band's
+    // 0.1 %, where its frequency lies.
+    #[test]
+    fn the_europe_region_states_its_sub_bands_duty_cycle() {
+        let europe = RNODE_REGIONS
+            .iter()
+            .find(|region| region.key == DEFAULT_RNODE_REGION_KEY)
+            .unwrap();
+        assert!((868_700_000..=869_200_000).contains(&europe.frequency));
+        assert_eq!(europe.airtime_limit_long, Some(0.1));
+        assert_eq!(europe.airtime_limit_short, None);
+    }
 
     #[test]
     fn rnode_catalog_keys_are_unique_and_defaults_exist() {
