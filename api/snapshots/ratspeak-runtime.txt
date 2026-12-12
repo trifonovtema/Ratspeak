@@ -1824,7 +1824,7 @@ pub fn ratspeak_runtime::lxmf::LxmfManager::send_message(&mut self, &str, &str, 
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_attachment_fields(&mut self, ratspeak_runtime::lxmf::AttachmentMessageRequest<'_>) -> core::option::Option<alloc::string::String>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_attachment_fields_preference(&mut self, ratspeak_runtime::lxmf::AttachmentMessageRequest<'_>) -> core::option::Option<alloc::string::String>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_attachment_fields_preference_report(&mut self, ratspeak_runtime::lxmf::AttachmentMessageRequest<'_>) -> core::result::Result<ratspeak_runtime::lxmf::LxmfQueuedMessage, ratspeak_runtime::lxmf::LxmfSubmissionFailure>
-pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_fields(&mut self, ratspeak_runtime::lxmf::MessageSendRequest<'_>, alloc::vec::Vec<(u8, alloc::vec::Vec<u8>)>) -> core::option::Option<ratspeak_runtime::lxmf::LxmfQueuedMessage>
+pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_fields(&mut self, ratspeak_runtime::lxmf::MessageSendRequest<'_>, alloc::vec::Vec<(u8, alloc::vec::Vec<u8>)>) -> core::result::Result<ratspeak_runtime::lxmf::LxmfQueuedMessage, ratspeak_runtime::lxmf::LxmfSubmissionFailure>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_lrgp_fields(&mut self, &str, &str, &std::collections::hash::map::HashMap<u8, rmpv::Value>, &ratspeak_db::db::DbPool, &str) -> core::option::Option<alloc::string::String>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_lrgp_fields_preference(&mut self, &str, &str, &std::collections::hash::map::HashMap<u8, rmpv::Value>, &ratspeak_db::db::DbPool, &str, ratspeak_runtime::lxmf::DeliveryPreference) -> core::option::Option<alloc::string::String>
 pub fn ratspeak_runtime::lxmf::LxmfManager::send_message_with_method(&mut self, &str, &str, &str, &ratspeak_db::db::DbPool, &str, lxmf_core::constants::DeliveryMethod) -> core::option::Option<alloc::string::String>
@@ -2460,7 +2460,7 @@ pub mod ratspeak_runtime::sos
 pub enum ratspeak_runtime::sos::SosSignal
 pub ratspeak_runtime::sos::SosSignal::Cancelled
 pub ratspeak_runtime::sos::SosSignal::Raised
-pub ratspeak_runtime::sos::SosSignal::Raised::started_at: core::option::Option<i64>
+pub ratspeak_runtime::sos::SosSignal::Raised::started_at: i64
 pub enum ratspeak_runtime::sos::SosState
 pub ratspeak_runtime::sos::SosState::Active
 pub ratspeak_runtime::sos::SosState::Cancelled
@@ -2478,7 +2478,6 @@ pub ratspeak_runtime::sos::ShareTerms::precision: alloc::string::String
 pub struct ratspeak_runtime::sos::SosAlert
 pub ratspeak_runtime::sos::SosAlert::dest_hash: alloc::string::String
 pub ratspeak_runtime::sos::SosAlert::location: core::option::Option<ratspeak_runtime::location::LocationFix>
-pub ratspeak_runtime::sos::SosAlert::marked: bool
 pub ratspeak_runtime::sos::SosAlert::sent_at: f64
 pub ratspeak_runtime::sos::SosAlert::started_at: i64
 pub ratspeak_runtime::sos::SosAlert::state: ratspeak_runtime::sos::SosState
@@ -2497,10 +2496,11 @@ pub const ratspeak_runtime::sos::SOS_SHARE_INTERVAL_SECS: u32
 pub const ratspeak_runtime::sos::SOS_TEXT: &str
 pub fn ratspeak_runtime::sos::active_alerts(&ratspeak_db::db::DbPool, &str, f64) -> alloc::vec::Vec<ratspeak_runtime::sos::SosAlert>
 pub fn ratspeak_runtime::sos::clear_active_sos(&ratspeak_db::db::DbPool) -> core::result::Result<(), alloc::string::String>
+pub fn ratspeak_runtime::sos::forget_identity(&ratspeak_db::db::DbPool, &str, bool) -> core::result::Result<(), alloc::string::String>
 pub fn ratspeak_runtime::sos::load_active_sos(&ratspeak_db::db::DbPool) -> core::option::Option<ratspeak_runtime::sos::ActiveSos>
 pub fn ratspeak_runtime::sos::load_emergency_contacts(&ratspeak_db::db::DbPool, &str) -> alloc::vec::Vec<alloc::string::String>
+pub fn ratspeak_runtime::sos::load_live_active_sos(&ratspeak_db::db::DbPool) -> core::option::Option<ratspeak_runtime::sos::ActiveSos>
 pub fn ratspeak_runtime::sos::message_sos(&lxmf_core::message::LxMessage) -> core::option::Option<ratspeak_runtime::sos::SosSignal>
-pub fn ratspeak_runtime::sos::plain_text_sos(&str) -> core::option::Option<ratspeak_runtime::sos::SosSignal>
 pub fn ratspeak_runtime::sos::save_active_sos(&ratspeak_db::db::DbPool, &ratspeak_runtime::sos::ActiveSos) -> core::result::Result<(), alloc::string::String>
 pub fn ratspeak_runtime::sos::save_emergency_contacts(&ratspeak_db::db::DbPool, &str, &[alloc::string::String]) -> core::result::Result<(), alloc::string::String>
 pub fn ratspeak_runtime::sos::sos_marker_fields(ratspeak_runtime::sos::SosMarker) -> alloc::vec::Vec<(u8, alloc::vec::Vec<u8>)>

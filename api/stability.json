@@ -43,7 +43,7 @@
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/ratspeak-runtime.txt",
       "itemCount": 3103,
-      "sha256": "61b23764f5c80d9584481599af1f2ced4f02c98cb46e8eb5221c17d1c1affcc1"
+      "sha256": "cc7bff96c60eda7ca843029d9ace2f36f752aa87e1bfe813df35e07c8863adf4"
     },
     {
       "name": "ratspeak-tauri",
