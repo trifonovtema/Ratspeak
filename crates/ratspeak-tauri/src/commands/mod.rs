@@ -33,6 +33,7 @@ pub mod peers;
 pub(crate) mod rnode_readiness;
 pub mod rsnode;
 pub mod shared;
+pub mod sos;
 pub mod system;
 #[cfg(feature = "lxst-voice")]
 pub mod voice;

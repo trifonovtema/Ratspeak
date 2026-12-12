@@ -1252,6 +1252,8 @@ struct MessageWithMethodRequest<'a> {
     reply_to_preview: Option<&'a str>,
     renderer: Option<u8>,
     thread: &'a str,
+    /// Fields sent along with the text (an SOS: its point and marker).
+    extra_fields: Vec<(u8, Vec<u8>)>,
 }
 
 pub struct ReactionSendRequest<'a> {
@@ -2996,8 +2998,39 @@ impl LxmfManager {
             reply_to_preview: None,
             renderer: request.renderer,
             thread: request.thread,
+            extra_fields: Vec::new(),
         })
         .ok_or(LxmfSubmissionFailure::PreparationFailed)
+    }
+
+    /// A chat message that also carries `fields`, written to the chat like
+    /// any other: an SOS sends its text with a point and its marker.
+    pub fn send_message_with_fields(
+        &mut self,
+        request: MessageSendRequest<'_>,
+        fields: Vec<(u8, Vec<u8>)>,
+    ) -> Option<LxmfQueuedMessage> {
+        let method = self.pick_delivery_method(
+            request.db_pool,
+            request.dest_hash_hex,
+            request.preference,
+            request.profile,
+        );
+        self.send_message_with_method_internal(MessageWithMethodRequest {
+            dest_hash_hex: request.dest_hash_hex,
+            content: request.content,
+            title: request.title,
+            db_pool: request.db_pool,
+            identity_id: request.identity_id,
+            delivery_method: method,
+            preference: request.preference,
+            profile: request.profile,
+            reply_to_id: None,
+            reply_to_preview: None,
+            renderer: request.renderer,
+            thread: request.thread,
+            extra_fields: fields,
+        })
     }
 
     pub fn send_reply_with_preference(
@@ -3032,6 +3065,7 @@ impl LxmfManager {
             reply_to_preview: Some(request.reply_to_preview),
             renderer: request.renderer,
             thread: request.thread,
+            extra_fields: Vec::new(),
         })
     }
 
@@ -3063,6 +3097,7 @@ impl LxmfManager {
             reply_to_preview: None,
             renderer: None,
             thread: "",
+            extra_fields: Vec::new(),
         })
         .map(|queued| queued.message_id)
     }
@@ -3084,6 +3119,7 @@ impl LxmfManager {
             reply_to_preview,
             renderer,
             thread,
+            extra_fields,
         } = request;
         // Paper never goes over the network; see `crate::paper`.
         if delivery_method == DeliveryMethod::Paper {
@@ -3103,6 +3139,7 @@ impl LxmfManager {
         };
         custom_fields.extend(renderer.map(renderer_custom_field));
         custom_fields.extend(thread_custom_field(thread));
+        custom_fields.extend(extra_fields);
         let mut msg = self.create_message_with_custom_fields(
             dest_hash_hex,
             content,
@@ -4530,18 +4567,21 @@ impl LxmfManager {
     /// chat row is written, and a failed send is never retried or moved to
     /// an Offline Inbox here: the share decides when a point goes, and
     /// whether it goes to the inbox (`via_inbox`, only while a node is in
-    /// use). Returns the queued message's id.
+    /// use). `extra_fields` go along (an SOS marker, see `crate::sos`).
+    /// Returns the queued message's id.
     pub fn send_location_telemetry(
         &mut self,
         dest_hash_hex: &str,
         packed_telemetry: Vec<u8>,
+        extra_fields: &[(u8, Vec<u8>)],
         db_pool: &DbPool,
         via_inbox: bool,
     ) -> Option<String> {
         if via_inbox && self.router.outbound_propagation_node.is_none() {
             return None;
         }
-        let custom_fields = [(lxmf_core::constants::FIELD_TELEMETRY, packed_telemetry)];
+        let mut custom_fields = vec![(lxmf_core::constants::FIELD_TELEMETRY, packed_telemetry)];
+        custom_fields.extend_from_slice(extra_fields);
         let method = self.pick_delivery_method(
             db_pool,
             dest_hash_hex,

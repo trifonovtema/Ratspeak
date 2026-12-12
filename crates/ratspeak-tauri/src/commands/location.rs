@@ -25,6 +25,7 @@ use crate::state::AppState;
 use ratspeak_runtime::location::{
     self, CONTACT_LOCATION_EVENT, LOCATION_SHARES_EVENT, LocationFix, LocationPrecision,
 };
+use ratspeak_runtime::sos;
 
 /// The Map page and location sharing are off until turned on in Settings.
 pub(crate) const MAP_ENABLED_SETTING: &str = db::locations::MAP_ENABLED_SETTING;
@@ -39,18 +40,18 @@ const MAX_SHARE_MINUTES: u32 = 7 * 24 * 60;
 /// be a point picked by hand long ago.
 const FRESH_FIX_SECS: i64 = 15 * 60;
 
-fn unix_now() -> f64 {
+pub(crate) fn unix_now() -> f64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs_f64())
         .unwrap_or(0.0)
 }
 
-fn location_db_error(error: String) -> AppError {
+pub(crate) fn location_db_error(error: String) -> AppError {
     AppError::database_unavailable(format!("Location storage is unavailable: {error}"))
 }
 
-fn contact_hash(raw: &str) -> AppResult<String> {
+pub(crate) fn contact_hash(raw: &str) -> AppResult<String> {
     let hash = sanitize_text(raw, 64).to_ascii_lowercase();
     if !is_protocol_hash_16(&hash) {
         return Err(AppError::bad_request(LXMF_ADDRESS_INVALID));
@@ -58,7 +59,7 @@ fn contact_hash(raw: &str) -> AppResult<String> {
     Ok(hash)
 }
 
-fn identity(state: &AppState) -> AppResult<String> {
+pub(crate) fn identity(state: &AppState) -> AppResult<String> {
     let identity_id = active_identity_id(state);
     if identity_id.is_empty() {
         return Err(AppError::conflict("no active identity"));
@@ -82,7 +83,7 @@ async fn snapshot(state: &AppState, identity_id: String) -> AppResult<Value> {
     }))
 }
 
-async fn publish_shares(state: &AppState, identity_id: String) {
+pub(crate) async fn publish_shares(state: &AppState, identity_id: String) {
     let now = unix_now();
     let shares = db::spawn_db(state.db.clone(), move |p| {
         db::locations::location_shares(&p, &identity_id, now)
@@ -106,7 +107,7 @@ async fn publish_shares(state: &AppState, identity_id: String) {
 /// under way gets nothing, and two publishes never both send. A point that
 /// moved clearly away from the one this contact last got is due early. The
 /// router is used only while the identity that owns the share is still the
-/// active one.
+/// active one. A contact that gets our SOS gets its marker with the point.
 async fn send_fix(
     state: &Arc<AppState>,
     identity_id: &str,
@@ -121,11 +122,13 @@ async fn send_fix(
     let retry = location::retry_due(identity_id, dest_hash, now);
     let (id_c, dest_c) = (identity_id.to_string(), dest_hash.to_string());
     let claim = db::spawn_db(state.db.clone(), move |p| {
+        let marker = sos::load_active_sos(&p).and_then(|s| s.marker_for(&id_c, &dest_c));
         db::locations::claim_location_share_send_or_retry(&p, &id_c, &dest_c, now, moved, retry)
+            .map(|claimed| claimed.map(|previous| (previous, marker)))
     })
     .await;
-    let previous = match claim {
-        Ok(Ok(Some(previous))) => previous,
+    let (previous, marker) = match claim {
+        Ok(Ok(Some(claimed))) => claimed,
         Ok(Ok(None)) => return false,
         Ok(Err(error)) => {
             tracing::warn!(
@@ -150,6 +153,7 @@ async fn send_fix(
         .is_ok();
     let _ = hydrate_contact_identity_for_send(state, dest_hash).await;
     let packed = location::encode_location_telemetry(&shared, now as i64);
+    let extra = marker.map(sos::sos_marker_fields).unwrap_or_default();
     let sent = {
         let _identity = state.identity_switch_lock.lock_routine().await;
         if active_identity_id(state) != identity_id {
@@ -165,11 +169,11 @@ async fn send_fix(
                 // An inbox that cannot take it now leaves the live send.
                 if via_inbox
                     && let Some(id) =
-                        mgr.send_location_telemetry(&dest, packed.clone(), &st.db, true)
+                        mgr.send_location_telemetry(&dest, packed.clone(), &extra, &st.db, true)
                 {
                     return Some((id, true));
                 }
-                mgr.send_location_telemetry(&dest, packed, &st.db, false)
+                mgr.send_location_telemetry(&dest, packed, &extra, &st.db, false)
                     .map(|id| (id, false))
             })
             .await
@@ -289,6 +293,7 @@ pub async fn start_location_share(
     wait_while_messaging_starts(&state).await;
     let identity_id = identity(&state)?;
     let hash = contact_hash(&args.hash)?;
+    crate::commands::sos::refuse_share_change(&state, &identity_id, &hash).await?;
     let now = unix_now();
     let (precision, expires_at, interval_secs) = share_terms(
         args.precision.as_deref(),
@@ -361,6 +366,7 @@ pub async fn stop_location_share(
 ) -> AppResult<Value> {
     let identity_id = identity(&state)?;
     let hash = contact_hash(&args.hash)?;
+    crate::commands::sos::refuse_share_change(&state, &identity_id, &hash).await?;
     let (id_c, hash_c) = (identity_id.clone(), hash.clone());
     db::spawn_db(state.db.clone(), move |p| {
         db::locations::stop_location_share(&p, &id_c, &hash_c)
@@ -402,10 +408,13 @@ pub async fn publish_my_location(
 /// phone it keeps sharing going while the page sleeps in the background.
 pub async fn publish_fix(state: &Arc<AppState>, args: PublishMyLocationArgs) -> AppResult<Value> {
     // With the Map page off nothing is kept or sent, whatever still feeds
-    // fixes in; `sharing: 0` also stops the app's own location feed. This
-    // comes first: after a factory reset there is no identity either, and
-    // the feed must still hear that it can stop.
-    if !map_enabled(state).await? {
+    // fixes in, except to the contacts of an SOS; `sharing: 0` also stops
+    // the app's own location feed. This comes first: after a factory reset
+    // there is no identity either, and the feed must still hear that it can
+    // stop.
+    if !map_enabled(state).await?
+        && !crate::commands::sos::sharing_for(state, &active_identity_id(state)).await
+    {
         return Ok(json!({ "ok": true, "sent": 0, "sharing": 0 }));
     }
     let identity_id = identity(state)?;
@@ -482,12 +491,18 @@ async fn apply_map_enabled(state: &AppState, enabled: bool) -> AppResult<Value> 
         AppError::database_unavailable(format!("Failed to save map setting: {error}"))
     })?;
     if !enabled {
-        location::forget_own_fix();
         for (identity_id, dest_hash) in &ended {
             location::forget_sent_fix(identity_id, dest_hash);
             location::forget_location_delivery(identity_id, dest_hash);
         }
-        state.emit_to_all(LOCATION_SHARES_EVENT, json!({ "shares": [] }));
+        // An SOS goes on sharing: its contacts get their shares back.
+        match crate::commands::sos::keep_sharing_after_map_off(state).await {
+            Some(identity_id) => publish_shares(state, identity_id).await,
+            None => {
+                location::forget_own_fix();
+                state.emit_to_all(LOCATION_SHARES_EVENT, json!({ "shares": [] }));
+            }
+        }
     }
     state.emit_to_all("app_settings_updated", json!({ "map_enabled": enabled }));
     Ok(json!({ "enabled": enabled }))
@@ -667,6 +682,60 @@ mod tests {
         apply_map_enabled(&state, true).await.unwrap();
         let error = publish_fix(&state, fix_args()).await.unwrap_err();
         assert_eq!(error.code, "conflict");
+    }
+
+    // An SOS shares while the Map page is off: the app's own feed keeps
+    // going for its contacts, and turning the page off ends every other
+    // share but gives the SOS its shares back at once.
+    #[tokio::test]
+    async fn an_sos_keeps_sharing_with_the_map_off() {
+        let (_dir, state) = fixture();
+        let me = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+        let (alice, bob) = (
+            "11111111111111111111111111111111",
+            "22222222222222222222222222222222",
+        );
+        db::save_identity(&state.db, me, me, "fixture", "Fixture");
+        db::set_active_identity(&state.db, me).unwrap();
+        apply_map_enabled(&state, true).await.unwrap();
+        db::locations::set_location_share(&state.db, me, bob, "exact", 1.0, None, 60).unwrap();
+        db::locations::set_location_share(&state.db, me, alice, "area", 1.0, None, 3_600).unwrap();
+        let active = sos::ActiveSos {
+            identity_id: me.into(),
+            started_at: 10,
+            contacts: vec![alice.into()],
+            restore: [(
+                alice.to_string(),
+                Some(sos::ShareTerms {
+                    precision: "area".into(),
+                    expires_at: None,
+                    interval_secs: 3_600,
+                }),
+            )]
+            .into(),
+        };
+        sos::save_active_sos(&state.db, &active).unwrap();
+
+        apply_map_enabled(&state, false).await.unwrap();
+        let shares = db::locations::location_shares(&state.db, me, 20.0).unwrap();
+        assert_eq!(shares.len(), 1, "only the SOS share is left");
+        assert_eq!(shares[0].dest_hash, alice);
+        assert_eq!(
+            (shares[0].precision.as_str(), shares[0].interval_secs),
+            ("exact", 300)
+        );
+        let kept = sos::load_active_sos(&state.db).unwrap();
+        assert_eq!(
+            kept.restore[alice], None,
+            "the Map off ended the share from before"
+        );
+
+        let result = publish_fix(&state, fix_args()).await.unwrap();
+        assert_eq!(result["sharing"], 1, "the feed keeps going");
+
+        sos::clear_active_sos(&state.db).unwrap();
+        let result = publish_fix(&state, fix_args()).await.unwrap();
+        assert_eq!(result["sharing"], 0, "and stops with the SOS");
     }
 
     // The detailed map stays off until the person agrees, and the answer
