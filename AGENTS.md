@@ -23,7 +23,7 @@ build and install it on every platform, and how it runs over LoRa.
 make help
 make deps                 # sibling repositories at the pinned commits
 make check-quick          # before every commit
-make check                # before pushing: what CI runs (long, run in the background)
+make check                # before pushing: CI's api, test, lint, iOS clippy (long, background)
 make mac / make mac-run   # Mac app
 make ios                  # iPhone on the cable
 make android-install      # Android over adb
@@ -42,6 +42,8 @@ make android-install      # Android over adb
    `init_schema` in `crates/ratspeak-db/src/db.rs`); do not bump
    `SCHEMA_VERSION` for fork tables, or data written by the fork becomes
    unreadable to upstream builds.
+   After an upstream sync that raises `SCHEMA_VERSION`, revisit
+   `FORK_LOCATIONS_SCHEMA_VERSION` (README, Keeping up with upstream).
 4. Docs: update `docs/fork/README.md` when commands, platforms or the
    fork's features change.
 
@@ -73,8 +75,9 @@ review that too; tell the user what the review found.
   the user; ask them.
 - Never print or commit identity hashes, keys (`../keys`), real
   coordinates, or message contents from a user's database.
-- Rust: the toolchain is 1.96.0 (`release/dependency-set.json`); outside
-  this directory set `RUSTUP_TOOLCHAIN=1.96.0` if rustup picks another.
+- Rust: the toolchain is 1.96.0 (`release/dependency-set.json`): run
+  `rustup override set 1.96.0` once in a new checkout; outside it set
+  `RUSTUP_TOOLCHAIN=1.96.0`. Machine setup: `docs/fork/README.md`.
 
 ## Skills
 

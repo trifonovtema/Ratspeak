@@ -38,6 +38,7 @@ xcrun devicectl device copy from --device <UDID> --domain-type appDataContainer 
   --domain-identifier dev.<user>.ratspeak \
   --source "Library/Application Support/dev.<user>.ratspeak/.ratspeak/ratspeak.db" \
   --destination <scratch>/ratspeak.db
+# the same again with ratspeak.db-wal in --source and --destination
 ```
 
 Never write to a database of a running app, and never print message
@@ -53,7 +54,8 @@ times.
 2. Inbound side: the same query on the other device; the message shows up as
    `direction = 'inbound'` when it arrived.
 3. Over LoRa: check both boards with the firmware fork's `heltec-v4-boards`
-   skill (`make rs-trace PORT=... SECS=30` in `../rnode-urns`): each app connected (`bt=3`),
+   skill (`make rs-trace PORT=... SECS=30` in `../rnode-urns`; the trace needs the
+   debug firmware, `make rs-flash-debug`): each app connected (`bt=3`),
    same radio settings, `rx` on one board following `tx` on the other.
 4. Voice messages go as a Link plus Resource (~8 kbit/s Opus memo): over
    LoRa expect tens of seconds for a few seconds of audio. Live calls need

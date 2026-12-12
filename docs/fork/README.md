@@ -36,7 +36,12 @@ branch.
 Ratspeak builds against sibling repositories that must sit next to it, at
 the commits `release/dependency-set.json` pins. The firmware fork for the
 boards (`RNode_Firmware_URNS`, guide in its `ratspeak/README.md`) lives
-beside them too:
+beside them too; `make deps` does not fetch it:
+
+```bash
+git clone git@github.com:trifonovtema/RNode_Firmware_URNS.git ../rnode-urns   # private
+```
+
 
 ```
 ratspeak/
@@ -86,12 +91,14 @@ Versions come from `release/dependency-set.json` (`toolchains`).
 
 | Tool | Version | For |
 |---|---|---|
-| Rust (rustup) | 1.96.0 | everything |
+| Rust (rustup) | 1.96.0, pinned for this checkout: `rustup override set 1.96.0` | everything |
+| Rust targets | `rustup target add aarch64-apple-ios aarch64-apple-ios-sim aarch64-linux-android` | iPhone, `make check`, Android |
+| cargo-public-api | 0.52.0 (`cargo install cargo-public-api --version 0.52.0 --locked`) with `rustup toolchain install nightly-2026-08-01` | `make api`, `make check` |
 | Tauri CLI | 2.12.4 (`cargo install tauri-cli --version 2.12.4 --locked`) | everything |
 | Node.js | 22.22.0 (newer works for the dashboard tests) | CSS build, dashboard tests |
 | Xcode | 27.2 with an Apple ID added (Settings, Accounts) | Mac, iPhone |
-| Java | 17 | Android |
-| Android SDK + NDK | NDK 27.0.12077973 | Android |
+| Java | 17 (`brew install openjdk@17`; else set `JAVA_HOME`) | Android |
+| Android SDK + NDK | `brew install --cask android-commandlinetools`, then `sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;27.0.12077973"` (else set `ANDROID_HOME`) | Android |
 
 ```bash
 make deps        # clone or move the sibling repositories to the pinned commits
@@ -143,7 +150,21 @@ make android-release    # signed release APK into ../dist/ to hand out
 
 A release APK is signed with `../keys/tema-ratspeak-release.jks` and
 `../keys/keystore.properties`. Keep both safe and out of git: an update
-signed with another key cannot install over the old app.
+signed with another key cannot install over the old app. To make them once:
+
+```bash
+mkdir -p ../keys && keytool -genkeypair -v -keystore ../keys/tema-ratspeak-release.jks \
+  -alias ratspeak -keyalg RSA -keysize 4096 -validity 10000
+```
+
+and `../keys/keystore.properties` (`storeFile` must be an absolute path):
+
+```
+storeFile=/absolute/path/to/keys/tema-ratspeak-release.jks
+storePassword=...
+keyAlias=ratspeak
+keyPassword=...
+```
 
 ## Windows and Linux
 
@@ -173,8 +194,11 @@ About 3.9 kbit/s: text and voice messages get through; live calls (Opus,
 
 ```bash
 make check-quick   # minutes: format, db and runtime unit tests, dashboard tests
-make check         # what CI runs on desktop: also API snapshots, all tests, clippy
+make check         # CI's api, test, lint and iOS clippy jobs
 ```
+
+Only CI runs the MSRV jobs (Rust 1.90 and 1.85), Android clippy and the
+Android build checks, and the Linux and Windows tests.
 
 ## Keeping up with upstream
 
@@ -184,7 +208,14 @@ bash fork/sync-upstream.sh --apply    # fast-forward main, rebase the work branc
 make deps && make check
 ```
 
-`--apply` stops at the first conflict. Fixes useful upstream are worth
+`--apply` stops at the first conflict. It compares the work branch with
+`upstream/main`, so after `git rebase --abort` it can simply run again.
+
+When upstream raises `SCHEMA_VERSION`, look at `FORK_LOCATIONS_SCHEMA_VERSION`
+in `crates/ratspeak-db/src/db.rs`: data an older fork build stamped 55 is
+mapped back to 54 only while upstream's version is 54. If upstream reaches
+55, that data has the fork tables but not upstream's 55 migration, and the
+mapping has to run it. Fixes useful upstream are worth
 offering there: every one accepted is one less commit to carry.
 
 ## Troubleshooting
