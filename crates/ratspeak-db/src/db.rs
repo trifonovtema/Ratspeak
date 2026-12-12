@@ -231,6 +231,27 @@ pub struct NewerSchema {
     pub supported: i64,
 }
 
+/// Early builds of the location-sharing fork numbered their tables as
+/// schema 55 before the tables moved to being created on every start. Such a
+/// database is schema 54 plus those tables; init_schema() writes 54 back.
+const FORK_LOCATIONS_SCHEMA_VERSION: i64 = 55;
+
+fn is_fork_locations_version(
+    conn: &Connection,
+    version: i64,
+) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+    // Only while upstream has not numbered a schema 55 of its own.
+    if SCHEMA_VERSION != 54 || version != FORK_LOCATIONS_SCHEMA_VERSION {
+        return Ok(false);
+    }
+    let has_locations: bool = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='location_shares'",
+        [],
+        |row| row.get::<_, i64>(0),
+    )? > 0;
+    Ok(has_locations)
+}
+
 /// The recorded schema version, `None` before the schema exists. A version
 /// that cannot be read is an error, never a fresh database. Older code must
 /// never run against a schema it does not understand.
@@ -251,6 +272,11 @@ fn understood_schema_version(
         })
         .optional()?
         .unwrap_or(0);
+    let version = if is_fork_locations_version(conn, version)? {
+        SCHEMA_VERSION
+    } else {
+        version
+    };
     if version > SCHEMA_VERSION {
         return Err(NewerSchema {
             found: version,
@@ -317,6 +343,20 @@ fn immutable_uri(path: &Path) -> Option<String> {
 
 pub fn init_schema(pool: &DbPool) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let mut conn = pool.get()?;
+
+    let stored: Option<i64> = conn
+        .query_row(
+            "SELECT version FROM schema_version WHERE EXISTS (SELECT 1 FROM sqlite_master WHERE type='table' AND name='schema_version') LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap_or(None);
+    if let Some(stored) = stored
+        && is_fork_locations_version(&conn, stored)?
+    {
+        conn.execute("UPDATE schema_version SET version = ?1", [SCHEMA_VERSION])?;
+    }
 
     if let Some(version) = understood_schema_version(&conn)?
         && version < SCHEMA_VERSION
@@ -13759,7 +13799,7 @@ mod migration_tests {
             std::process::id(),
             now_unix_ms()
         ));
-        let newer = SCHEMA_VERSION + 1;
+        let newer = SCHEMA_VERSION + 2;
         {
             let pool = init_pool(&dir).unwrap();
             init_schema(&pool).unwrap();
@@ -13848,6 +13888,34 @@ mod migration_tests {
     }
 
     #[test]
+    fn a_fork_locations_database_opens_and_returns_to_this_schema() {
+        let dir = std::env::temp_dir().join(format!(
+            "ratspeak-fork-locations-{}-{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        {
+            let pool = init_pool(&dir).unwrap();
+            init_schema(&pool).unwrap();
+            pool.get()
+                .unwrap()
+                .execute(
+                    "UPDATE schema_version SET version = ?1",
+                    params![FORK_LOCATIONS_SCHEMA_VERSION],
+                )
+                .unwrap();
+        }
+        assert!(refuse_newer_database(&dir).is_ok());
+
+        let pool = init_pool(&dir).unwrap();
+        init_schema(&pool).unwrap();
+
+        assert_eq!(read_schema_version(&pool), SCHEMA_VERSION);
+        drop(pool);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn a_newer_database_is_refused_without_opening_it_for_writing() {
         let dir = std::env::temp_dir().join(format!(
             "ratspeak-newer-database-{}-{}",
@@ -13871,7 +13939,7 @@ mod migration_tests {
             assert_eq!(mode, "delete");
             conn.execute(
                 "UPDATE schema_version SET version = ?1",
-                params![SCHEMA_VERSION + 1],
+                params![SCHEMA_VERSION + 2],
             )
             .unwrap();
         }
@@ -13884,7 +13952,7 @@ mod migration_tests {
         let newer = error.downcast_ref::<NewerSchema>().expect("typed refusal");
         assert_eq!(
             (newer.found, newer.supported),
-            (SCHEMA_VERSION + 1, SCHEMA_VERSION)
+            (SCHEMA_VERSION + 2, SCHEMA_VERSION)
         );
 
         Connection::open(&path)
@@ -13935,7 +14003,7 @@ mod migration_tests {
             .execute_batch(&format!(
                 "PRAGMA wal_autocheckpoint=0;
                  UPDATE schema_version SET version = {};",
-                SCHEMA_VERSION + 1
+                SCHEMA_VERSION + 2
             ))
             .unwrap();
         assert!(ratspeak.join("ratspeak.db-wal").exists());
