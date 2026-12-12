@@ -14,7 +14,8 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 APP_DIR=$REPO/src-tauri
-BUNDLE_ID=${BUNDLE_ID:-dev.$(id -un).ratspeak}
+# Apple bundle ids allow letters, digits, - and . only.
+BUNDLE_ID=${BUNDLE_ID:-dev.$(id -un | tr -c 'A-Za-z0-9\n' -).ratspeak}
 APP_NAME=${APP_NAME:-Tema Ratspeak}
 TEAM=${TEAM:-}
 

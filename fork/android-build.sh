@@ -20,8 +20,8 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 APP_DIR=$REPO/src-tauri
-# Android ids allow only letters, digits and _ in each part.
-APP_ID=${APP_ID:-dev.$(id -un | tr -c 'A-Za-z0-9_\n' _).ratspeak}
+# Each part of an Android id is a letter, then letters, digits or _.
+APP_ID=${APP_ID:-dev.$(id -un | tr -c 'A-Za-z0-9_\n' _ | sed 's/^[0-9_]/u&/').ratspeak}
 APP_NAME=${APP_NAME:-Tema Ratspeak}
 TARGET=${TARGET:-aarch64}
 RELEASE=${RELEASE:-0}
@@ -31,7 +31,7 @@ if [ "$RELEASE" = 1 ] && [ ! -f "$KEYS/keystore.properties" ]; then
   echo "No release key found in $KEYS (tema-ratspeak-release.jks + keystore.properties)." >&2
   exit 1
 fi
-if [ "$RELEASE" = 1 ] && ! grep -q '^storeFile=/' "$KEYS/keystore.properties"; then
+if [ "$RELEASE" = 1 ] && ! grep -Eq '^[[:space:]]*storeFile[[:space:]]*[=:][[:space:]]*/' "$KEYS/keystore.properties"; then
   echo "$KEYS/keystore.properties: storeFile must be an absolute path (docs/fork/README.md, Android)." >&2
   exit 1
 fi

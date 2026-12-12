@@ -7,7 +7,7 @@ TEST_PROFILE ?= $(abspath ..)/dev-data
 
 .PHONY: help deps css mac mac-run mac-run-test ios android android-install \
 	android-release check check-quick fmt fmt-check ci-scripts test test-dashboard \
-	clippy clippy-ios api sync-upstream
+	clippy clippy-ios msrv api sync-upstream
 
 help:
 	@echo "make deps            sibling repos (rsReticulum, rsLXMF, rsLXST, lrgp-rs) at the pinned commits"
@@ -24,11 +24,12 @@ help:
 	@echo "make ci-scripts      CI's script checks (shell syntax, release scripts, pins)"
 	@echo "make test-dashboard  dashboard JS tests"
 	@echo "make api             public API snapshots and manifests (needs cargo-public-api)"
-	@echo "make test            all Rust tests CI runs on macOS"
+	@echo "make test            CI's Rust tests (test job and macOS platform test)"
 	@echo "make clippy          clippy for the workspace and the app (clippy-ios: iOS sim)"
 	@echo "make check           CI's api, test, lint and iOS clippy jobs (long: run in the"
-	@echo "                     background). Only in CI: the MSRV jobs, Android clippy,"
-	@echo "                     the Android build checks and Linux/Windows tests"
+	@echo "                     background). Not in it: make msrv, Android clippy and"
+	@echo "                     build checks, Linux/Windows tests. GitHub runs no CI here"
+	@echo "make msrv            CI's MSRV jobs (Rust 1.90 and 1.85 installed)"
 	@echo "make sync-upstream   fetch upstream Ratspeak and show what is new"
 
 deps:
@@ -91,6 +92,14 @@ clippy:
 
 clippy-ios:
 	cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios-sim --all-targets --all-features --locked -- -D warnings
+
+# ci.yml "msrv" job and the 1.90 iOS gate of "mobile-rust-lint"; not in check.
+msrv:
+	cargo +1.90.0 clippy --workspace --all-targets --all-features --locked -- -D warnings
+	cargo +1.90.0 clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
+	cargo +1.90.0 clippy --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios-sim --all-targets --all-features --locked -- -D warnings
+	cargo +1.85.0 clippy -p rsnode-update --all-targets --all-features --locked -- -D warnings
+	cargo +1.85.0 check -p rsnode-update --target thumbv7em-none-eabihf --locked
 
 api:
 	python3 tools/check-api-baseline.py
