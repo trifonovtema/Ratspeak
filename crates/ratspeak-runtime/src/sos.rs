@@ -133,7 +133,7 @@ fn decode_marker(custom_type: &[u8], data: &[u8]) -> Option<SosMarker> {
 }
 
 /// The SOS marker in a message, if it carries one.
-pub fn message_sos_marker(msg: &lxmf_core::message_api::LxMessage) -> Option<SosMarker> {
+pub(crate) fn message_sos_marker(msg: &lxmf_core::message_api::LxMessage) -> Option<SosMarker> {
     let custom_type = msg
         .get_field(lxmf_core::constants::FIELD_CUSTOM_TYPE)?
         .as_binary()?;
@@ -222,7 +222,7 @@ impl SosAlert {
 
 /// What one inbound signal changed.
 #[derive(Clone, Debug, PartialEq)]
-pub enum SosChange {
+pub(crate) enum SosChange {
     /// A new alarm: show it.
     Raised(SosAlert),
     /// More about an alarm already shown (a new point).
@@ -235,7 +235,7 @@ pub enum SosChange {
 
 /// Drop alarms that heard nothing for [`SOS_EXPIRY_SECS`]. Returns whether
 /// any was dropped.
-pub fn prune_expired_alerts(alerts: &mut Vec<SosAlert>, now: f64) -> bool {
+pub(crate) fn prune_expired_alerts(alerts: &mut Vec<SosAlert>, now: f64) -> bool {
     let before = alerts.len();
     alerts.retain(|alert| now - alert.updated_at < SOS_EXPIRY_SECS);
     alerts.len() != before
@@ -244,7 +244,7 @@ pub fn prune_expired_alerts(alerts: &mut Vec<SosAlert>, now: f64) -> bool {
 /// Apply one verified signal from `sender`, sent at `sent_at` by its clock,
 /// to an identity's alarms. A cancelled SOS stays listed until it expires, so
 /// a late copy of an older update cannot raise it again.
-pub fn apply_signal(
+pub(crate) fn apply_signal(
     alerts: &mut Vec<SosAlert>,
     sender: &str,
     signal: SosSignal,
@@ -338,7 +338,7 @@ fn alerts_setting(identity_id: &str) -> String {
 }
 
 /// An identity's alarms as stored; anything unreadable counts as none.
-pub fn load_alerts(pool: &db::DbPool, identity_id: &str) -> Vec<SosAlert> {
+pub(crate) fn load_alerts(pool: &db::DbPool, identity_id: &str) -> Vec<SosAlert> {
     db::get_setting(pool, &alerts_setting(identity_id))
         .and_then(|json| serde_json::from_str(&json).ok())
         .unwrap_or_default()
@@ -366,7 +366,7 @@ pub fn active_alerts(pool: &db::DbPool, identity_id: &str, now: f64) -> Vec<SosA
 
 /// Record a verified signal and return what changed. The caller must only
 /// pass signals from messages whose signature was validated.
-pub fn record_signal(
+pub(crate) fn record_signal(
     pool: &db::DbPool,
     identity_id: &str,
     sender: &str,
@@ -385,7 +385,7 @@ pub fn record_signal(
 }
 
 /// The event for a change, naming the sender as the receiver knows them.
-pub fn alert_event(change: &SosChange, display_name: &str) -> Option<serde_json::Value> {
+pub(crate) fn alert_event(change: &SosChange, display_name: &str) -> Option<serde_json::Value> {
     let (alert, raised) = match change {
         SosChange::Raised(alert) => (alert, true),
         SosChange::Updated(alert) | SosChange::Cancelled(alert) => (alert, false),
@@ -405,7 +405,7 @@ fn unix_now_f64() -> f64 {
 
 /// Keep what a verified message says about its sender's SOS. Returns the
 /// event to publish, and for a new alarm the notification to raise.
-pub async fn keep_inbound_sos(
+pub(crate) async fn keep_inbound_sos(
     db_pool: db::DbPool,
     identity_id: &str,
     source_hash: &str,
@@ -476,11 +476,11 @@ impl ActiveSos {
 }
 
 /// The setting that holds [`ActiveSos`].
-pub const ACTIVE_SOS_SETTING: &str = "sos_active";
+pub(crate) const ACTIVE_SOS_SETTING: &str = "sos_active";
 
 /// The setting that holds an identity's emergency contacts, a JSON list of
 /// LXMF addresses.
-pub fn emergency_contacts_setting(identity_id: &str) -> String {
+pub(crate) fn emergency_contacts_setting(identity_id: &str) -> String {
     format!("sos_contacts.{identity_id}")
 }
 
