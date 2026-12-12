@@ -9765,7 +9765,8 @@ mod tests {
     fn storage_namespace_refuses_a_linked_profile_before_reading_its_database() {
         let temp = tempfile::tempdir().unwrap();
         // A newer database somewhere else, and a profile whose `.ratspeak`
-        // only links to it.
+        // only links to it. + 2: 55 is the fork's own earlier numbering and
+        // opens.
         let elsewhere = temp.path().join("elsewhere");
         let pool = crate::db::init_pool(&elsewhere).unwrap();
         crate::db::init_schema(&pool).unwrap();
@@ -9776,7 +9777,7 @@ mod tests {
             .unwrap();
         pool.get()
             .unwrap()
-            .execute("UPDATE schema_version SET version = ?1", [current + 1])
+            .execute("UPDATE schema_version SET version = ?1", [current + 2])
             .unwrap();
         drop(pool);
         let root = temp.path().join("profile");
