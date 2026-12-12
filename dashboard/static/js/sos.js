@@ -86,16 +86,16 @@
         '<div class="sos-card-main"><h2 class="ui-card-title" id="sos-card-title">Emergency SOS</h2>' +
         '<p class="sos-card-sub" id="sos-card-sub"></p></div>' +
         '<button type="button" class="sos-btn" data-sos-hold aria-label="' + HOLD_LABEL + '" aria-describedby="sos-card-sub">' +
-        '<span class="sos-btn-ring" aria-hidden="true"></span><span class="sos-btn-text">SOS</span></button></section>';
-    // Phone: a fifth tab, before More, on every main screen.
+        '<span class="sos-btn-text">SOS</span></button></section>';
+    // Phone: the first tab, on every main screen.
     var TAB_HTML = '<button type="button" class="ui-tab sos-tab" id="sos-tab" data-sos-hold aria-label="' + HOLD_LABEL + '" title="Hold for SOS">' +
-        '<span class="sos-tab-mark"><span class="sos-btn-ring" aria-hidden="true"></span><span class="sos-btn-text">SOS</span></span></button>';
+        '<span class="sos-tab-mark">SOS</span></button>';
 
     function addButtons() {
         var head = document.querySelector('#view-dashboard .home-head');
         if (head && !document.querySelector('.sos-card')) head.insertAdjacentHTML('afterend', CARD_HTML);
-        var more = document.getElementById('bottom-bar-hamburger');
-        if (more && !document.getElementById('sos-tab')) more.insertAdjacentHTML('beforebegin', TAB_HTML);
+        var bar = document.getElementById('bottom-bar');
+        if (bar && !document.getElementById('sos-tab')) bar.insertAdjacentHTML('afterbegin', TAB_HTML);
         Array.prototype.forEach.call(document.querySelectorAll('[data-sos-hold]'), bindHold);
         var sub = document.getElementById('sos-card-sub');
         if (sub) sub.addEventListener('click', function(e) { if (e.target.closest('[data-sos-choose]')) chooseContacts(); });
@@ -121,12 +121,58 @@
         return names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more';
     }
 
+    // The bottom bar's announce ring (nav.js), red: it grows and fills over
+    // the hold, from the finger, or from the button's centre for a key.
+    var RING_R = 55;
+    var RING_C = 2 * Math.PI * RING_R;
+    function holdRing(button, e) {
+        if (!document.body || typeof document.createElement !== 'function') return null;
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
+        var x = e && typeof e.clientX === 'number' ? e.clientX : null;
+        var y = e && typeof e.clientY === 'number' ? e.clientY : null;
+        if (x === null || y === null || (x === 0 && y === 0)) {
+            var box = button.getBoundingClientRect();
+            x = box.left + box.width / 2;
+            y = box.top + box.height / 2;
+        }
+        var ring = document.createElement('div');
+        ring.className = 'hold-ring hold-ring--sos';
+        ring.style.left = x + 'px';
+        ring.style.top = y + 'px';
+        ring.innerHTML = '<svg viewBox="0 0 120 120">' +
+            '<circle class="hold-ring-track" cx="60" cy="60" r="' + RING_R + '"/>' +
+            '<circle class="hold-ring-arc" cx="60" cy="60" r="' + RING_R + '" stroke-dasharray="' + RING_C + '" ' +
+            'stroke-dashoffset="' + RING_C + '" transform="rotate(-90 60 60)"/></svg>';
+        document.body.appendChild(ring);
+        var arc = ring.querySelector('.hold-ring-arc');
+        var started = Date.now();
+        var frame = null;
+        function step() {
+            var progress = Math.min((Date.now() - started) / HOLD_MS, 1);
+            ring.style.opacity = '1';
+            ring.style.setProperty('--hold-progress', 1 - Math.pow(1 - progress, 3));
+            arc.setAttribute('stroke-dashoffset', String(RING_C * (1 - progress)));
+            if (progress >= 0.9) ring.classList.add('threshold-reached');
+            if (progress < 1) frame = requestAnimationFrame(step);
+        }
+        frame = requestAnimationFrame(step);
+        return {
+            end: function(cancelled) {
+                if (frame) cancelAnimationFrame(frame);
+                if (!cancelled) { ring.remove(); return; }
+                ring.classList.add('cancelling');
+                setTimeout(function() { ring.remove(); }, 120);
+            }
+        };
+    }
+
     // Held for two seconds by pointer, or by Space or Enter: anything
     // shorter says how it works instead.
     function bindHold(button) {
         if (button.dataset.sosBound) return;
         button.dataset.sosBound = '1';
         var timer = null;
+        var ring = null;
         var done = false;
         function start(e) {
             if (timer || _active || _busy) return;
@@ -136,11 +182,14 @@
             }
             done = false;
             button.classList.add('is-holding');
+            ring = holdRing(button, e);
             if (navigator.vibrate) navigator.vibrate(20);
             timer = setTimeout(function() {
                 timer = null;
                 done = true;
                 button.classList.remove('is-holding');
+                if (ring) ring.end(false);
+                ring = null;
                 held();
             }, HOLD_MS);
         }
@@ -149,6 +198,8 @@
             clearTimeout(timer);
             timer = null;
             button.classList.remove('is-holding');
+            if (ring) ring.end(true);
+            ring = null;
             if (!done) toast('Hold the SOS button for 2 seconds to send an alarm.', 'toast-info', 3500);
         }
         button.addEventListener('pointerdown', start);
