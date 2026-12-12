@@ -419,13 +419,27 @@
         if (!_map || !isViewActive('map')) return;
         // Someone's SOS is named first and drawn above everyone, you next.
         var taken = [];
-        var sos = _locations.filter(function(row) { return sosFor(row.dest_hash); });
+        var sos = sosRows();
         var others = _locations.filter(function(row) { return !sosFor(row.dest_hash); });
         var alarms = sos.map(function(row) { return markerHtml(row, false, taken); }).join('');
         var self = _ownFix ? markerHtml(_ownFix, true, taken) : '';
         _canvas.querySelector('.map-markers').innerHTML = others.map(function(row) { return markerHtml(row, false, taken); }).join('') + self + alarms;
         _canvas.querySelector('[data-map-action="tiles"]').setAttribute('aria-pressed', tilesEnabled() ? 'true' : 'false');
         renderSosBanner(sos);
+    }
+
+    // Contacts whose SOS is on, with a point: their shared location, or the
+    // point their alarm brought when none was kept (the Map was off then).
+    function sosRows() {
+        var rows = _locations.filter(function(row) { return sosFor(row.dest_hash); });
+        if (!(window.RS && RS.sos)) return rows;
+        RS.sos.alerts().forEach(function(alert) {
+            var fix = alert.location;
+            if (!fix || rows.some(function(row) { return row.dest_hash === alert.dest_hash; })) return;
+            rows.push({ dest_hash: alert.dest_hash, display_name: alert.display_name, latitude: fix.latitude,
+                longitude: fix.longitude, accuracy: fix.accuracy, fixed_at: fix.fixed_at });
+        });
+        return rows;
     }
 
     // "SOS: name" over the map for each contact whose SOS is on; a tap

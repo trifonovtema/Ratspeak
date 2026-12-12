@@ -62,7 +62,7 @@ var exposed = source.replace(CLOSING, [
     '    window.__mapViewForTests = {',
     '        setCanvas: function(el) { _canvas = el; },',
     '        worldGeoJson: worldGeoJson, tilesInBounds: tilesInBounds, tileCount: tileCount,',
-    '        tileSrc: tileSrc, geoError: geoError, locateMe: locateMe, everyLabel: everyLabel',
+    '        tileSrc: tileSrc, geoError: geoError, locateMe: locateMe, everyLabel: everyLabel, sosRows: sosRows',
     '    };',
     CLOSING
 ].join('\n'));
@@ -166,5 +166,22 @@ assert(settingsSource.includes("if (typeof adoptMapSettings === 'function') adop
 
 // A factory reset, like leaving an identity, stops the device feed.
 assert(source.includes("RS.listen('identity_reset', forgetSession);"));
+
+// A contact's SOS whose point came only with the alarm (the Map was off, so
+// no shared location was kept) still gets its pin and banner.
+assert.deepStrictEqual(Array.from(map.sosRows()), [], 'no SOS, no pins');
+var alarm = { dest_hash: 'b'.repeat(32), display_name: 'Bob', state: 'active', started_at: 1,
+    location: { latitude: 52.5, longitude: 13.4, accuracy: 8, fixed_at: 2 } };
+window.RS = context.RS;
+context.RS.sos = {
+    alertFor: function(hash) { return hash === alarm.dest_hash ? alarm : null; },
+    alerts: function() { return [alarm, { dest_hash: 'c'.repeat(32), state: 'active', started_at: 1, location: null }]; }
+};
+var rows = map.sosRows();
+assert.strictEqual(rows.length, 1, 'an alarm without a point has no pin');
+assert.strictEqual(rows[0].dest_hash, alarm.dest_hash);
+assert.strictEqual(rows[0].display_name, 'Bob');
+assert.strictEqual(rows[0].latitude, 52.5);
+delete window.RS;
 
 console.log('map view: ok');
