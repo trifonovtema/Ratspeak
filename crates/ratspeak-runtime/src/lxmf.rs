@@ -9832,7 +9832,9 @@ mod tests {
             .unwrap();
         pool.get()
             .unwrap()
-            .execute("UPDATE schema_version SET version = ?1", [current + 1])
+            // + 2: schema 55 with the shared-location tables is this fork's
+            // own earlier numbering and opens (ratspeak-db's init_schema).
+            .execute("UPDATE schema_version SET version = ?1", [current + 2])
             .unwrap();
         drop(pool);
         // A newer build recorded a deletion and a reset in a format this
@@ -9857,7 +9859,7 @@ mod tests {
             .get_ref()
             .and_then(|inner| inner.downcast_ref::<crate::db::NewerSchema>())
             .expect("a newer database is reported as such");
-        assert_eq!((newer.found, newer.supported), (current + 1, current));
+        assert_eq!((newer.found, newer.supported), (current + 2, current));
     }
 
     #[test]

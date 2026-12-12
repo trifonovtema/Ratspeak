@@ -230,7 +230,7 @@ mod tests {
             .unwrap();
         pool.get()
             .unwrap()
-            .execute("UPDATE schema_version SET version = ?1", [supported + 1])
+            .execute("UPDATE schema_version SET version = ?1", [supported + 2])
             .unwrap();
         drop(pool);
 
@@ -240,7 +240,7 @@ mod tests {
         assert_eq!(
             failure.error,
             StartupError::SchemaNewer {
-                found: supported + 1,
+                found: supported + 2,
                 supported
             }
         );
@@ -263,7 +263,7 @@ mod tests {
             let supported = conn
                 .query_row("SELECT version FROM schema_version", [], |row| row.get(0))
                 .unwrap();
-            conn.execute("UPDATE schema_version SET version = ?1", [supported + 1])
+            conn.execute("UPDATE schema_version SET version = ?1", [supported + 2])
                 .unwrap();
             supported
         };
@@ -280,7 +280,7 @@ mod tests {
         assert_eq!(
             failure.error,
             StartupError::SchemaNewer {
-                found: supported + 1,
+                found: supported + 2,
                 supported
             }
         );
