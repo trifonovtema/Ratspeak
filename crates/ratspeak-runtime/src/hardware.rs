@@ -339,6 +339,7 @@ pub fn remove(data_dir: &Path, db: &DbPool, hash_hex: &str) -> Result<(), String
         return Err("hardware identity directory is not the application .ratspeak root".into());
     }
     ratspeak_db::delete_identity(db, hash_hex, true)?;
+    crate::sos::forget_identity(db, hash_hex, true)?;
     crate::lxmf::LxmfManager::purge_identity_profile(data_root, hash_hex, true)
         .map_err(|error| error.to_string())
 }

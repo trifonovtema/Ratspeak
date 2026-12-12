@@ -1453,7 +1453,11 @@ pub async fn api_delete_identity(
     let result = db::spawn_db_with_lease(
         state.db.clone(),
         Arc::clone(&identity_lifecycle),
-        move |p| db::delete_identity(&p, &hash_for_db, cascade),
+        move |p| {
+            db::delete_identity(&p, &hash_for_db, cascade)?;
+            // Its SOS ends with it, so it cannot block a later one.
+            ratspeak_runtime::sos::forget_identity(&p, &hash_for_db, cascade)
+        },
     )
     .await
     .map_err(|_| AppError::internal("delete_identity db task panicked"))?;

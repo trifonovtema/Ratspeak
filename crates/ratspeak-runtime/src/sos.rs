@@ -483,6 +483,53 @@ pub fn clear_active_sos(pool: &db::DbPool) -> Result<(), String> {
     db::try_set_setting(pool, ACTIVE_SOS_SETTING, "")
 }
 
+/// This device's SOS, unless the identity it belongs to is gone: an SOS left
+/// behind by a deleted identity is cleared, so a new one can start.
+pub fn load_live_active_sos(pool: &db::DbPool) -> Option<ActiveSos> {
+    let active = load_active_sos(pool)?;
+    // Only an answer that the identity is gone clears it, never a failed read.
+    let exists = pool.get().map_err(|e| e.to_string()).and_then(|conn| {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM identities WHERE hash = ?1)",
+            rusqlite::params![active.identity_id],
+            |row| row.get::<_, bool>(0),
+        )
+        .map_err(|e| e.to_string())
+    });
+    if !matches!(exists, Ok(false)) {
+        return Some(active);
+    }
+    if let Err(error) = clear_active_sos(pool) {
+        tracing::warn!(
+            reason = "stale_sos_clear_failed",
+            %error,
+            "could not clear the SOS of a deleted identity"
+        );
+    }
+    None
+}
+
+/// An identity was deleted: its SOS ends here, and with `cascade` (its data
+/// goes too) its emergency contacts and the alarms it received go as well.
+pub fn forget_identity(pool: &db::DbPool, identity_id: &str, cascade: bool) -> Result<(), String> {
+    if cascade {
+        let _guard = ALERTS_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let conn = pool.get().map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM settings WHERE key IN (?1, ?2)",
+            rusqlite::params![
+                emergency_contacts_setting(identity_id),
+                alerts_setting(identity_id)
+            ],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+    if load_active_sos(pool).is_some_and(|active| active.identity_id == identity_id) {
+        clear_active_sos(pool)?;
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -815,6 +862,57 @@ mod tests {
         // Garbage in the setting reads as no alarms.
         db::set_setting(&pool, "sos_alerts.me", "{not json");
         assert!(load_alerts(&pool, "me").is_empty());
+    }
+
+    fn own_sos(identity_id: &str) -> ActiveSos {
+        ActiveSos {
+            identity_id: identity_id.into(),
+            started_at: 1_700_000_000,
+            contacts: vec![ALICE.into()],
+            restore: BTreeMap::new(),
+        }
+    }
+
+    // A deleted identity takes its SOS with it: one left over would block
+    // every later SOS as "another identity's".
+    #[test]
+    fn a_deleted_identity_leaves_no_sos_behind() {
+        let pool = pool();
+        db::save_identity(&pool, "me", "me-lxmf", "Me", "Me");
+        db::save_identity(&pool, "other", "other-lxmf", "Other", "Other");
+        save_active_sos(&pool, &own_sos("me")).unwrap();
+        assert_eq!(load_live_active_sos(&pool), Some(own_sos("me")));
+        for id in ["me", "other"] {
+            save_emergency_contacts(&pool, id, &[ALICE.to_string()]).unwrap();
+            record_signal(&pool, id, ALICE, raised(100), 100.0, None, 101.0);
+        }
+
+        // Another identity's deletion touches none of it.
+        forget_identity(&pool, "other", true).unwrap();
+        assert_eq!(load_active_sos(&pool), Some(own_sos("me")));
+        assert!(load_emergency_contacts(&pool, "other").is_empty());
+        assert!(load_alerts(&pool, "other").is_empty());
+        assert_eq!(
+            load_emergency_contacts(&pool, "me"),
+            vec![ALICE.to_string()]
+        );
+        assert_eq!(load_alerts(&pool, "me").len(), 1);
+
+        // Deleted keeping its data: only the SOS ends.
+        forget_identity(&pool, "me", false).unwrap();
+        assert_eq!(load_active_sos(&pool), None);
+        assert_eq!(
+            load_emergency_contacts(&pool, "me"),
+            vec![ALICE.to_string()]
+        );
+        forget_identity(&pool, "me", true).unwrap();
+        assert!(load_emergency_contacts(&pool, "me").is_empty());
+        assert!(load_alerts(&pool, "me").is_empty());
+
+        // An SOS whose identity is already gone reads as none, and is cleared.
+        save_active_sos(&pool, &own_sos("gone")).unwrap();
+        assert_eq!(load_live_active_sos(&pool), None);
+        assert_eq!(load_active_sos(&pool), None);
     }
 
     #[test]
