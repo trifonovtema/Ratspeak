@@ -90,7 +90,7 @@ function _rsBootstrapOnLoad() {
     }).catch(function() { _rsLoadIdentityViews(); });
 }
 
-// The active identity's announces, conversations, blocks, peers and location shares.
+// The active identity's announces, conversations, blocks, peers, location shares and SOS.
 function _rsLoadIdentityViews() {
     RS.invoke('api_announces').then(function(data) {
         if (Array.isArray(data)) {
@@ -100,6 +100,7 @@ function _rsLoadIdentityViews() {
     if (typeof loadConversations === 'function') loadConversations();
     if (typeof updateBlockedCount === 'function') updateBlockedCount();
     if (typeof mapViewResume === 'function') mapViewResume();
+    if (typeof sosResume === 'function') sosResume();
 
     // Hydrate from SQLite so the Peers tab paints without waiting on the poll loop.
     if (typeof PeersCache !== 'undefined' && PeersCache && typeof PeersCache.init === 'function') {

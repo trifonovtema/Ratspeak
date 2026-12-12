@@ -1,0 +1,67 @@
+/* SOS (sos.js): the hold button on Home and over Peers, the bar while ours is on, a contact's alarm, and their pin on the Map. */
+.sos-card { display: flex; align-items: center; gap: 16px; }
+.sos-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.sos-card-sub { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
+
+/* Held for three seconds: the ring fills, then the countdown opens. */
+.sos-btn { position: relative; display: inline-grid; flex: none; place-items: center; width: 72px; height: 72px; padding: 0; border: 0; border-radius: 50%; background: var(--status-error); color: var(--on-overlay); box-shadow: 0 0 0 4px rgba(var(--status-error-rgb), 0.2), var(--shadow-hover); font: inherit; font-size: var(--text-lg); font-weight: 700; letter-spacing: .04em; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.sos-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
+.sos-btn:disabled, .sos-btn.is-on { opacity: .55; cursor: default; }
+.sos-btn-text { position: relative; }
+.sos-btn-ring { position: absolute; inset: -6px; border-radius: 50%; background: conic-gradient(var(--status-error) calc(var(--sos-hold, 0) * 1turn), transparent 0); -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); mask: radial-gradient(farthest-side, transparent calc(100% - 4px), #000 calc(100% - 3px)); opacity: 0; }
+.sos-btn.is-holding .sos-btn-ring { opacity: 1; animation: sos-hold 3s linear forwards; }
+@property --sos-hold { syntax: '<number>'; inherits: false; initial-value: 0; }
+@keyframes sos-hold { to { --sos-hold: 1; } }
+/* Phone: over the Peers list, clear of the tab bar. */
+.sos-fab { position: fixed; left: calc(16px + var(--sal)); bottom: calc(62px + var(--sab) + 16px); z-index: var(--z-fab); }
+.sos-btn--fab { width: 60px; height: 60px; font-size: var(--text-base); }
+.keyboard-open .sos-fab, body.sos-on .sos-fab { display: none; }
+
+/* The five-second countdown. */
+.sos-countdown .sos-count { margin: 0; color: var(--status-error); font-size: 4rem; font-weight: 700; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
+.sos-contact-list { display: flex; flex-direction: column; }
+
+/* Ours is on: a red bar over every page, its button ends it. */
+.sos-bar { position: fixed; top: var(--sat); left: 0; right: 0; z-index: var(--z-dropdown); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 calc(16px + var(--sal)); box-sizing: border-box; background: var(--status-error); color: var(--on-overlay); font-size: var(--text-sm); font-weight: 600; }
+.sos-bar[hidden] { display: none; }
+.sos-bar-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--on-overlay); animation: sos-pulse 1.6s ease-out infinite; }
+.sos-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sos-bar-safe { min-height: 32px; margin-right: var(--sar); padding: 0 14px; border: 1px solid var(--on-overlay); border-radius: var(--radius-control); background: transparent; color: var(--on-overlay); font: inherit; font-weight: 700; cursor: pointer; }
+.sos-bar-safe:focus-visible { outline: 2px solid var(--on-overlay); outline-offset: 2px; }
+body.sos-on .app-layout { padding-top: calc(var(--sat) + 40px); }
+
+/* A contact's alarm fills the screen. */
+.ui-modal .ui-dialog.sos-alert { position: fixed; inset: 0; width: auto; max-width: none; height: auto; max-height: none; padding: var(--sat) var(--sar) var(--sab) var(--sal); border: 0; border-radius: 0; background: var(--status-error); color: var(--on-overlay); box-shadow: none; }
+.ui-modal .ui-dialog.sos-alert .ui-dialog-handle { display: none; }
+.sos-alert-body { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 24px; overflow-y: auto; text-align: center; }
+.sos-alert-mark { margin: 0; font-size: 4.5rem; font-weight: 700; letter-spacing: .06em; line-height: 1; animation: sos-blink 1s steps(2, start) infinite; }
+.sos-alert-title { margin: 0; font-size: var(--text-3xl); font-weight: 700; line-height: 1.2; }
+.sos-alert-info p { margin: 4px 0 0; }
+.sos-alert-where { font-size: var(--text-lg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.sos-alert-when { opacity: .9; }
+.sos-alert-actions { display: flex; flex-direction: column; gap: 10px; width: min(360px, 100%); margin-top: 16px; }
+.sos-alert-actions [hidden] { display: none; }
+.sos-alert-btn { min-height: 48px; padding: 0 16px; border: 1px solid var(--on-overlay); border-radius: var(--radius-xl); background: transparent; color: var(--on-overlay); font: inherit; font-size: var(--text-base); font-weight: 600; cursor: pointer; }
+.sos-alert-btn--primary { background: var(--on-overlay); color: var(--status-error-fg); }
+.sos-alert-btn--quiet { border-color: transparent; }
+.sos-alert-btn:focus-visible { outline: 2px solid var(--on-overlay); outline-offset: 3px; }
+
+/* The Map: their pin pulses red above everyone, their row comes first. */
+.map-marker--sos { --marker: var(--status-error); z-index: 2; }
+.map-marker--sos .map-marker-dot { width: 18px; height: 18px; animation: sos-pin 1.6s ease-out infinite; }
+.map-marker--sos .map-marker-label { border-color: var(--status-error); color: var(--status-error-fg); font-weight: 700; }
+.map-person--sos .map-row-dot { background: var(--status-error); box-shadow: 0 0 0 3px rgba(var(--status-error-rgb), 0.25); }
+.map-sos-tag { display: inline-block; padding: 0 6px; border-radius: 4px; background: var(--status-error); color: var(--on-overlay); font-size: var(--text-xs); font-weight: 700; vertical-align: 1px; }
+.map-sos-banners { position: absolute; top: 12px; left: 12px; z-index: 4; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; max-width: calc(100% - 72px); }
+.map-sos-banner { display: flex; align-items: center; gap: 8px; max-width: 100%; min-height: 36px; padding: 0 14px; border: 0; border-radius: var(--radius-control); background: var(--status-error); color: var(--on-overlay); box-shadow: var(--shadow-sm); font: inherit; font-size: var(--text-sm); font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.map-sos-banner-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--on-overlay); animation: sos-pulse 1.6s ease-out infinite; }
+
+@keyframes sos-pulse { 0% { box-shadow: 0 0 0 0 rgba(255, 255, 255, 0.7); } 100% { box-shadow: 0 0 0 8px rgba(255, 255, 255, 0); } }
+@keyframes sos-pin { 0% { box-shadow: 0 0 0 0 rgba(var(--status-error-rgb), 0.6); } 100% { box-shadow: 0 0 0 14px rgba(var(--status-error-rgb), 0); } }
+@keyframes sos-blink { to { opacity: .55; } }
+@media (prefers-reduced-motion: reduce) {
+    .sos-bar-dot, .map-sos-banner-dot, .map-marker--sos .map-marker-dot, .sos-alert-mark { animation: none; }
+    /* No filling ring to time the hold by: the button darkens while held. */
+    .sos-btn.is-holding .sos-btn-ring { display: none; }
+    .sos-btn.is-holding { filter: brightness(.8); }
+}

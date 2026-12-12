@@ -128,6 +128,10 @@
         return hash ? hash.slice(0, 8) + '…' : 'Unknown';
     }
 
+    // A contact's SOS (sos.js): their pin, row and banner turn red.
+    function sosFor(hash) { return window.RS && RS.sos && hash ? RS.sos.alertFor(hash) : null; }
+    function sosOn() { return !!(window.RS && RS.sos && RS.sos.active()); }
+
     function remaining(expiresAt) {
         if (expiresAt == null) return 'until you stop';
         var minutes = Math.max(1, Math.ceil((expiresAt - Date.now() / 1000) / 60));
@@ -398,25 +402,50 @@
     // by its title. `taken` collects the labels placed so far.
     function markerHtml(row, self, taken) {
         var p = _map.project([row.longitude, row.latitude]);
-        var label = self ? 'You' : nameFor(row);
+        var sos = !self && sosFor(row.dest_hash);
+        var label = self ? 'You' : nameFor(row) + (sos ? ' · SOS ' + RS.sos.since(sos.started_at) : '');
         var box = { l: p.x, r: p.x + 22 + label.length * 7, t: p.y - 11, b: p.y + 11 };
         var free = !taken.some(function(o) { return box.l < o.r && box.r > o.l && box.t < o.b && box.b > o.t; });
         if (free) taken.push(box);
         var metersPerPx = 40075016.686 * Math.cos(row.latitude * Math.PI / 180) / (512 * Math.pow(2, _map.getZoom()));
         var radius = Math.min(400, (row.accuracy || 0) / metersPerPx);
         return (radius > 8 ? '<span class="map-accuracy' + (self ? ' map-accuracy--self' : '') + '" style="left:' + p.x + 'px;top:' + p.y + 'px;width:' + (radius * 2) + 'px;height:' + (radius * 2) + 'px"></span>' : '') +
-            '<button type="button" class="map-marker' + (self ? ' map-marker--self' : '') + (free ? '' : ' is-nolabel') + '" style="left:' + p.x + 'px;top:' + p.y + 'px" data-hash="' + esc(row.dest_hash || '') + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' +
+            '<button type="button" class="map-marker' + (self ? ' map-marker--self' : '') + (sos ? ' map-marker--sos' : '') + (free ? '' : ' is-nolabel') + '" style="left:' + p.x + 'px;top:' + p.y + 'px" data-hash="' + esc(row.dest_hash || '') + '" title="' + esc(label) + '" aria-label="' + esc(label) + '">' +
             '<span class="map-marker-dot" aria-hidden="true"></span><span class="map-marker-label" aria-hidden="true">' + esc(label) + '</span></button>';
     }
 
     // Markers follow the map as it moves. A hidden map is drawn when opened.
     function render() {
         if (!_map || !isViewActive('map')) return;
-        // Your own name is placed first and drawn on top.
+        // Someone's SOS is named first and drawn above everyone, you next.
         var taken = [];
+        var sos = _locations.filter(function(row) { return sosFor(row.dest_hash); });
+        var others = _locations.filter(function(row) { return !sosFor(row.dest_hash); });
+        var alarms = sos.map(function(row) { return markerHtml(row, false, taken); }).join('');
         var self = _ownFix ? markerHtml(_ownFix, true, taken) : '';
-        _canvas.querySelector('.map-markers').innerHTML = _locations.map(function(row) { return markerHtml(row, false, taken); }).join('') + self;
+        _canvas.querySelector('.map-markers').innerHTML = others.map(function(row) { return markerHtml(row, false, taken); }).join('') + self + alarms;
         _canvas.querySelector('[data-map-action="tiles"]').setAttribute('aria-pressed', tilesEnabled() ? 'true' : 'false');
+        renderSosBanner(sos);
+    }
+
+    // "SOS: name" over the map for each contact whose SOS is on; a tap
+    // centres on them.
+    function renderSosBanner(rows) {
+        var holder = _canvas.querySelector('.map-sos-banners');
+        if (!holder) {
+            _canvas.insertAdjacentHTML('beforeend', '<div class="map-sos-banners"></div>');
+            holder = _canvas.querySelector('.map-sos-banners');
+            holder.addEventListener('click', function(e) {
+                var banner = e.target.closest('[data-sos-hash]');
+                if (banner) window.mapViewShowSos(banner.dataset.sosHash);
+            });
+        }
+        holder.innerHTML = rows.slice(0, 3).map(function(row) {
+            var sos = sosFor(row.dest_hash);
+            return '<button type="button" class="map-sos-banner" data-sos-hash="' + esc(row.dest_hash) + '">' +
+                '<span class="map-sos-banner-dot" aria-hidden="true"></span>' +
+                esc('SOS: ' + nameFor(row) + ' · ' + RS.sos.since(sos.started_at)) + '</button>';
+        }).join('');
     }
 
     function fitAll() {
@@ -782,20 +811,31 @@
         document.getElementById('map-empty').hidden = !empty;
         people.hidden = shares.hidden = empty;
         people.previousElementSibling.hidden = shares.previousElementSibling.hidden = empty;
-        people.innerHTML = _locations.length ? _locations.map(function(row) {
+        // Contacts whose SOS is on come first.
+        var listed = _locations.filter(function(row) { return sosFor(row.dest_hash); })
+            .concat(_locations.filter(function(row) { return !sosFor(row.dest_hash); }));
+        people.innerHTML = listed.length ? listed.map(function(row) {
             var name = nameFor(row);
             var where = distanceFrom(row);
-            return '<div class="map-person">' +
+            var sos = sosFor(row.dest_hash);
+            return '<div class="map-person' + (sos ? ' map-person--sos' : '') + '">' +
                 '<button type="button" class="ui-row map-row-select" data-hash="' + esc(row.dest_hash) + '">' +
                 '<span class="map-row-dot" aria-hidden="true"></span>' +
-                '<span class="ui-row-main"><span class="ui-row-title">' + esc(name) + '</span>' +
-                '<span class="ui-row-sub">' + esc((where ? where + ' · ' : '') + 'updated ' + RS.kit.time.sentence(row.fixed_at)) + '</span></span>' +
+                '<span class="ui-row-main"><span class="ui-row-title">' + esc(name) + (sos ? ' <span class="map-sos-tag">SOS</span>' : '') + '</span>' +
+                '<span class="ui-row-sub">' + esc((sos ? 'SOS for ' + RS.sos.since(sos.started_at) + ' · ' : '') + (where ? where + ' · ' : '') + 'updated ' + RS.kit.time.sentence(row.fixed_at)) + '</span></span>' +
                 '</button>' +
                 '<button type="button" class="ui-icon-btn ui-icon-btn--sm" data-forget="' + esc(row.dest_hash) + '" aria-label="' + esc('Hide ' + name + ' until they share again') + '" title="Hide until they share again">' + RS.kit.icon('x') + '</button>' +
                 '</div>';
         }).join('') : '<p class="map-list-note">No one shares their location with you yet.</p>';
         shares.innerHTML = _shares.length ? _shares.map(function(share) {
             var name = nameFor(share);
+            // Your SOS holds this share until you tap I'm safe.
+            if (window.RS && RS.sos && RS.sos.sharesWith(share.dest_hash)) {
+                return '<div class="map-person map-person--sos"><div class="ui-row">' +
+                    '<span class="ui-row-main"><span class="ui-row-title">' + esc(name) + ' <span class="map-sos-tag">SOS</span></span>' +
+                    '<span class="ui-row-sub">' + esc('exact, every 5 min, until you tap I\'m safe · ' + shareStatus(share)) + '</span></span>' +
+                    '</div></div>';
+            }
             var precision = PRECISIONS.filter(function(p) { return p.id === share.precision; })[0];
             var details = [remaining(share.expires_at)];
             if (share.precision !== 'exact' && precision) details.push(precision.label.toLowerCase());
@@ -1557,12 +1597,42 @@
     // The page was turned off: `set_map_enabled` has ended every share, so
     // only the page's own state and location feed are left to stop.
     window.mapViewDisable = function() {
-        _shares = [];
         if (_canvas && _pickMode) setPickMode(false);
         if (_canvas && _saving) setSaving(false);
+        // An SOS goes on sharing with the page off: its shares are back.
+        if (sosOn()) return load();
+        _shares = [];
         stopWatching();
         return Promise.resolve();
     };
+
+    // Our SOS (sos.js) shares whether or not the page is on, so it starts
+    // the page's location feed itself, after a restart too.
+    window.mapViewSosResume = function() {
+        init();
+        startTick();
+        load();
+    };
+
+    // A contact's SOS began, changed or ended.
+    window.mapViewSosChanged = function() {
+        if (!_canvas || !_canvas.dataset.ready) return;
+        renderLists();
+        render();
+    };
+
+    // Centre on a contact whose SOS is on, from its banner or its alarm.
+    window.mapViewShowSos = function(hash) {
+        var row = _locations.filter(function(r) { return r.dest_hash === hash; })[0];
+        var sos = sosFor(hash);
+        var fix = row || (sos && sos.location);
+        if (!fix) { toast('No location from them yet.', 'toast-info'); return; }
+        if (RS.kit.compact()) sheetTo('peek');
+        centerOn(fix.latitude, fix.longitude, 14);
+    };
+
+    // "1.2 km away" from our own last fix, for the SOS alarm.
+    window.mapViewDistanceTo = function(row) { return distanceFrom(row); };
 
     // The page's markup is added here rather than in index.html, so upstream's
     // page changes only by the Map entries in its navigation. Scripts run
