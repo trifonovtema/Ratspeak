@@ -235,21 +235,32 @@ pub struct NewerSchema {
 /// schema 55 before the tables moved to being created on every start. Such a
 /// database is schema 54 plus those tables; init_schema() writes 54 back.
 const FORK_LOCATIONS_SCHEMA_VERSION: i64 = 55;
+const FORK_LOCATIONS_BASE_VERSION: i64 = 54;
 
+/// Every later fork build records here the schema version it left the
+/// database at, so a 55 it wrote (once upstream has a schema 55 of its own)
+/// is never mistaken for the early builds' 55, which never wrote this table.
+const FORK_SCHEMA_MARK_SQL: &str = "
+CREATE TABLE IF NOT EXISTS fork_schema_mark (version INTEGER NOT NULL);
+";
+
+/// Schema 55 with the shared-location tables, stamped by an early fork build:
+/// no later fork build has marked the database at 55 or above.
 fn is_fork_locations_version(
     conn: &Connection,
     version: i64,
 ) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
-    // Only while upstream has not numbered a schema 55 of its own.
-    if SCHEMA_VERSION != 54 || version != FORK_LOCATIONS_SCHEMA_VERSION {
+    if version != FORK_LOCATIONS_SCHEMA_VERSION || !table_exists(conn, "location_shares")? {
         return Ok(false);
     }
-    let has_locations: bool = conn.query_row(
-        "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='location_shares'",
-        [],
-        |row| row.get::<_, i64>(0),
-    )? > 0;
-    Ok(has_locations)
+    if !table_exists(conn, "fork_schema_mark")? {
+        return Ok(true);
+    }
+    let marked: Option<i64> =
+        conn.query_row("SELECT MAX(version) FROM fork_schema_mark", [], |row| {
+            row.get(0)
+        })?;
+    Ok(marked.is_none_or(|marked| marked < FORK_LOCATIONS_SCHEMA_VERSION))
 }
 
 /// The recorded schema version, `None` before the schema exists. A version
@@ -273,7 +284,7 @@ fn understood_schema_version(
         .optional()?
         .unwrap_or(0);
     let version = if is_fork_locations_version(conn, version)? {
-        SCHEMA_VERSION
+        FORK_LOCATIONS_BASE_VERSION
     } else {
         version
     };
@@ -355,7 +366,10 @@ pub fn init_schema(pool: &DbPool) -> Result<(), Box<dyn std::error::Error + Send
     if let Some(stored) = stored
         && is_fork_locations_version(&conn, stored)?
     {
-        conn.execute("UPDATE schema_version SET version = ?1", [SCHEMA_VERSION])?;
+        conn.execute(
+            "UPDATE schema_version SET version = ?1",
+            [FORK_LOCATIONS_BASE_VERSION],
+        )?;
     }
 
     if let Some(version) = understood_schema_version(&conn)?
@@ -382,6 +396,12 @@ pub fn init_schema(pool: &DbPool) -> Result<(), Box<dyn std::error::Error + Send
     // created here on every start and only ever change idempotently, so the
     // version stays upstream's to number.
     tx.execute_batch(crate::locations::SCHEMA_SQL)?;
+    tx.execute_batch(FORK_SCHEMA_MARK_SQL)?;
+    tx.execute("DELETE FROM fork_schema_mark", [])?;
+    tx.execute(
+        "INSERT INTO fork_schema_mark (version) VALUES (?1)",
+        params![SCHEMA_VERSION],
+    )?;
     reconcile_channel_history_usage(&tx)?;
 
     let count: i64 = tx.query_row("SELECT COUNT(*) FROM schema_version", [], |row| row.get(0))?;
@@ -13915,6 +13935,74 @@ mod migration_tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The early fork builds' 55 as they left it: no fork_schema_mark table.
+    #[test]
+    fn an_unmarked_fork_locations_database_reads_as_schema_54() {
+        let dir = std::env::temp_dir().join(format!(
+            "ratspeak-fork-unmarked-{}-{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let pool = init_pool(&dir).unwrap();
+        init_schema(&pool).unwrap();
+        let conn = pool.get().unwrap();
+        conn.execute_batch("DROP TABLE fork_schema_mark").unwrap();
+        conn.execute(
+            "UPDATE schema_version SET version = ?1",
+            params![FORK_LOCATIONS_SCHEMA_VERSION],
+        )
+        .unwrap();
+        assert_eq!(
+            understood_schema_version(&conn).unwrap(),
+            Some(FORK_LOCATIONS_BASE_VERSION)
+        );
+        drop(conn);
+
+        init_schema(&pool).unwrap();
+        assert_eq!(read_schema_version(&pool), SCHEMA_VERSION);
+        let marked: i64 = pool
+            .get()
+            .unwrap()
+            .query_row("SELECT version FROM fork_schema_mark", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(marked, SCHEMA_VERSION);
+        drop(pool);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A 55 that a fork build marked is that build's own schema, not the
+    /// early builds' numbering: this build reads it as newer.
+    #[test]
+    fn a_fork_database_marked_at_55_is_not_read_as_the_early_numbering() {
+        let dir = std::env::temp_dir().join(format!(
+            "ratspeak-fork-marked-{}-{}",
+            std::process::id(),
+            now_unix_ms()
+        ));
+        let pool = init_pool(&dir).unwrap();
+        init_schema(&pool).unwrap();
+        let conn = pool.get().unwrap();
+        conn.execute_batch(&format!(
+            "UPDATE schema_version SET version = {FORK_LOCATIONS_SCHEMA_VERSION};
+             UPDATE fork_schema_mark SET version = {FORK_LOCATIONS_SCHEMA_VERSION};"
+        ))
+        .unwrap();
+        let understood = understood_schema_version(&conn);
+        if SCHEMA_VERSION < FORK_LOCATIONS_SCHEMA_VERSION {
+            assert!(
+                understood
+                    .unwrap_err()
+                    .downcast_ref::<NewerSchema>()
+                    .is_some()
+            );
+        } else {
+            assert_eq!(understood.unwrap(), Some(FORK_LOCATIONS_SCHEMA_VERSION));
+        }
+        drop(conn);
+        drop(pool);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn a_newer_database_is_refused_without_opening_it_for_writing() {
         let dir = std::env::temp_dir().join(format!(
@@ -14073,10 +14161,14 @@ mod migration_tests {
             .filter_map(|r| r.ok())
             .collect();
 
-        // schema_version survives reset by design; FTS shadow tables follow
-        // `messages` via triggers plus the explicit rebuild after the wipe.
+        // schema_version and fork_schema_mark describe the schema and survive
+        // reset by design; FTS shadow tables follow `messages` via triggers
+        // plus the explicit rebuild after the wipe.
         for table in &tables {
-            if table == "schema_version" || table.starts_with("messages_fts") {
+            if table == "schema_version"
+                || table == "fork_schema_mark"
+                || table.starts_with("messages_fts")
+            {
                 continue;
             }
             assert!(
