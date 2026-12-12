@@ -4,8 +4,8 @@
 // A contact's SOS fills the screen with who, when and where, sounds an alarm,
 // and marks them on the Map page until they are safe or 72 hours pass.
 //
-// The button sits on Home on a desktop, and over the Peers list on a phone,
-// where the app opens. Settings → General chooses the emergency contacts.
+// The button sits on Home on a desktop, and is the first tab of the bottom
+// bar on a phone. Settings → General chooses the emergency contacts.
 (function() {
     'use strict';
 
