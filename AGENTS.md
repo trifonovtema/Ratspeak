@@ -42,8 +42,9 @@ make android-install      # Android over adb
    `init_schema` in `crates/ratspeak-db/src/db.rs`); do not bump
    `SCHEMA_VERSION` for fork tables, or data written by the fork becomes
    unreadable to upstream builds.
-   After an upstream sync that raises `SCHEMA_VERSION`, revisit
-   `FORK_LOCATIONS_SCHEMA_VERSION` (README, Keeping up with upstream).
+   `init_schema()` writes `fork_schema_mark` on every open: that is how data
+   the early fork builds stamped 55 is told from a real 55 (README, Keeping
+   up with upstream). Keep it.
 4. Docs: update `docs/fork/README.md` when commands, platforms or the
    fork's features change.
 

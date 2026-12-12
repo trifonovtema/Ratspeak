@@ -216,15 +216,14 @@ make deps && make check
 `--apply` stops at the first conflict. It compares the work branch with
 `upstream/main`, so after `git rebase --abort` it can simply run again.
 
-Before taking an upstream sync that raises `SCHEMA_VERSION` above 54, fix
-`is_fork_locations_version()` in `crates/ratspeak-db/src/db.rs`. Older fork
-builds (the APK of Dec 10 among them) stamped their data 55 without
-upstream's 55 migration; today that data is mapped back to 54 only while
-upstream's version is 54. Once upstream has its own 55, the number and the
-`location_shares` table no longer tell the two apart (this fork adds that
-table to every database), so the check must look for something upstream's
-55 migration creates: data that lacks it goes back to 54 and gets upstream's
-migrations; data that has it is left alone. Add a test for both cases.
+Older fork builds (the APK of Dec 10 among them) stamped their data schema
+55 with the shared-location tables but without any upstream 55. Every fork
+build since writes its schema version into the `fork_schema_mark` table, and
+`is_fork_locations_version()` in `crates/ratspeak-db/src/db.rs` reads a 55
+with location tables and no mark at 55 or above as 54. So when upstream
+raises `SCHEMA_VERSION`, that old data still gets upstream's migrations from
+54, and data a newer fork build left at 55 is not touched. Nothing to change
+at sync time; keep writing the mark in `init_schema()`.
 
 Fixes useful upstream are worth offering there: every one accepted is one
 less commit to carry.
