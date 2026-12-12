@@ -1084,6 +1084,8 @@ struct CommitOutput {
     timestamp: f64,
     /// A verified sender's shared location, stored once the commit is known.
     location: Option<crate::location::LocationFix>,
+    /// A verified sender's SOS and when it was sent, kept the same way.
+    sos: Option<(crate::sos::SosSignal, f64)>,
 }
 
 fn commit_message(
@@ -1273,6 +1275,7 @@ fn commit_message(
         display_media,
         timestamp,
         location: None,
+        sos: None,
     })
 }
 
@@ -1292,6 +1295,33 @@ async fn keep_committed_location(
                 fix,
                 &hex::encode(source_hash),
                 identity,
+            )
+            .await
+        }
+        _ => None,
+    }
+}
+
+/// Keeps a downloaded message's SOS once the message itself is Committed,
+/// as [`keep_committed_location`] does. Returns the event to publish and the
+/// notification a new alarm raises.
+async fn keep_committed_sos(
+    state: &AppState,
+    output: &CommitOutput,
+    source_hash: [u8; 16],
+    identity: &str,
+) -> Option<(serde_json::Value, Option<ratspeak_core::NativeNotification>)> {
+    match output.sos {
+        Some((signal, sent_at))
+            if output.receipt.record().disposition == DurableDisposition::Committed =>
+        {
+            crate::sos::keep_inbound_sos(
+                state.db.clone(),
+                identity,
+                &hex::encode(source_hash),
+                signal,
+                sent_at,
+                output.location,
             )
             .await
         }
@@ -1356,7 +1386,10 @@ pub(crate) async fn admit_download(
             let mut output = commit_message(&state, guard, scope, &msg, projection).map_err(|error| {
                 tracing::warn!(%error, "propagation download was not durably admitted"); reason(&error)
             })?;
-            if key.is_some() { output.location = crate::location::message_location(&msg); }
+            if key.is_some() {
+                output.location = crate::location::message_location(&msg);
+                output.sos = crate::sos::message_sos(&msg).map(|signal| (signal, msg.timestamp()));
+            }
             let authenticated_ticket = verified.as_ref().filter(|v|v.message().fields().get(lxmf_core::constants::FIELD_TICKET).is_some()).map(|v|v.to_owned());
             Ok((msg, output, authenticated_ticket))
         };
@@ -1398,6 +1431,7 @@ pub(crate) async fn admit_download(
         _ => None,
     };
     let location_event = keep_committed_location(state, &output, source_hash, &identity).await;
+    let sos_event = keep_committed_sos(state, &output, source_hash, &identity).await;
     // The worker has exited and released quiescence ownership before waiting
     // for this lock. Shutdown can therefore never deadlock on UI publication.
     let _lifecycle = state.identity_switch_lock.lock_routine().await;
@@ -1431,6 +1465,12 @@ pub(crate) async fn admit_download(
     }
     if let Some(payload) = location_event {
         state.emit_to_all(crate::location::CONTACT_LOCATION_EVENT, payload);
+    }
+    if let Some((payload, alert)) = sos_event {
+        state.emit_to_all(crate::sos::CONTACT_SOS_EVENT, payload);
+        if let Some(alert) = alert {
+            state.emit_native_notification(alert);
+        }
     }
     let mut chat_refresh = None;
     match output.projection {

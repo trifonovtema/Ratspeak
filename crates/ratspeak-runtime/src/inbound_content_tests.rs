@@ -1003,3 +1003,126 @@ async fn an_older_or_unverified_location_is_not_kept() {
     assert!(db::locations::contact_locations(&state.db, &identity).unwrap().is_empty());
     assert_eq!(emitter.count(location::CONTACT_LOCATION_EVENT), 0);
 }
+
+fn sos_message(
+    state: &AppState,
+    src: [u8; 16],
+    signing: &rns_crypto::ed25519::Ed25519PrivateKey,
+    content: &str,
+    marker: Option<sos::SosMarker>,
+    sent_at: f64,
+) -> Vec<u8> {
+    let mut msg = lxmf_core::message::LxMessageDraft::new(
+        local_dest(state),
+        src,
+        "",
+        content,
+        lxmf_core::message_api::DeliveryMethod::Direct,
+    )
+    .unwrap();
+    msg.set_timestamp(sent_at).unwrap();
+    if let Some(marker) = marker {
+        let fix = location::LocationFix {
+            latitude: 52.520008,
+            longitude: 13.404954,
+            altitude: 0.0,
+            speed: 0.0,
+            bearing: 0.0,
+            accuracy: 8.0,
+            fixed_at: sent_at as i64,
+        };
+        msg.set_field(
+            lxmf_core::constants::FIELD_TELEMETRY,
+            location::encode_location_telemetry(&fix, sent_at as i64),
+        )
+        .unwrap();
+        for (id, bytes) in sos::sos_marker_fields(marker) {
+            msg.set_field(id, bytes).unwrap();
+        }
+    }
+    msg.sign(signing).unwrap().finalize(None).unwrap().pack().unwrap()
+}
+
+// An SOS raises one alarm and one notification, whichever message brings
+// it first: the text, or a later update carrying only the marker and a
+// point. Its end clears it; the Map page plays no part.
+#[tokio::test]
+async fn a_verified_sos_raises_one_alarm_until_it_is_cancelled() {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
+    for (method, first) in [(0, "SOS 14:05"), (1, ""), (2, "SOS 14:05")] {
+        let (state, emitter, notifier) = content_pipeline_state();
+        let identity = local_identity(&state);
+        let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+        let src = register_source_identity(&state, &signing);
+        db::save_contact(&state.db, &hex::encode(src), Some("Friend"), "trusted", &identity);
+        let active = sos::SosMarker {
+            state: sos::SosState::Active,
+            started_at: now as i64,
+        };
+        let wire = sos_message(&state, src, &signing, first, Some(active), now);
+        handle_decrypted_lxmf(&state, wire, content_source(method)).await;
+        let events = emitter.payloads(sos::CONTACT_SOS_EVENT);
+        assert_eq!(events.len(), 1, "method={method}");
+        assert_eq!(events[0]["raised"], true);
+        assert_eq!(events[0]["alert"]["display_name"], "Friend");
+        assert_eq!(events[0]["alert"]["location"]["latitude"], 52.520008);
+        let alerts = notifier.0.lock().unwrap().clone();
+        let sos_alert = alerts.iter().find(|n| n.title == "SOS from Friend");
+        assert!(sos_alert.is_some(), "method={method}: {alerts:?}");
+        assert_eq!(message_rows(&state), i64::from(!first.is_empty()));
+
+        // The five-minute update is news, not a second alarm.
+        let wire = sos_message(&state, src, &signing, "", Some(active), now + 300.0);
+        handle_decrypted_lxmf(&state, wire, content_source(method)).await;
+        let events = emitter.payloads(sos::CONTACT_SOS_EVENT);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[1]["raised"], false);
+        let sos_alerts = |n: &ratspeak_core::NativeNotification| n.title.starts_with("SOS from");
+        assert_eq!(notifier.0.lock().unwrap().iter().filter(|n| sos_alerts(n)).count(), 1);
+        assert_eq!(sos::active_alerts(&state.db, &identity, now + 301.0).len(), 1);
+
+        let cancelled = sos::SosMarker {
+            state: sos::SosState::Cancelled,
+            ..active
+        };
+        let wire = sos_message(
+            &state,
+            src,
+            &signing,
+            sos::SOS_CANCEL_TEXT,
+            Some(cancelled),
+            now + 400.0,
+        );
+        handle_decrypted_lxmf(&state, wire, content_source(method)).await;
+        let events = emitter.payloads(sos::CONTACT_SOS_EVENT);
+        assert_eq!(events[2]["alert"]["state"], "cancelled");
+        assert!(sos::active_alerts(&state.db, &identity, now + 401.0).is_empty());
+    }
+}
+
+// A board's preset sends the plain text "SOS": an alarm without a point.
+// A sender whose key we do not know cannot be told apart from anyone, so
+// its text arrives as a message but raises no alarm.
+#[tokio::test]
+async fn a_plain_sos_text_counts_only_from_a_verified_sender() {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let identity = local_identity(&state);
+    let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let src = register_source_identity(&state, &signing);
+    let wire = sos_message(&state, src, &signing, "SOS", None, now);
+    handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    let events = emitter.payloads(sos::CONTACT_SOS_EVENT);
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["raised"], true);
+    assert_eq!(events[0]["alert"]["marked"], false);
+    assert!(events[0]["alert"]["location"].is_null());
+    assert_eq!(sos::active_alerts(&state.db, &identity, now + 1.0).len(), 1);
+
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let stranger = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let wire = sos_message(&state, [7u8; 16], &stranger, "SOS", None, now);
+    handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    assert_eq!(emitter.count(sos::CONTACT_SOS_EVENT), 0);
+    assert_eq!(message_rows(&state), 1, "the text still arrives");
+}

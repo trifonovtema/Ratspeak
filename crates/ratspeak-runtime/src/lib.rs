@@ -45,6 +45,7 @@ pub mod rns;
 pub mod rns_config;
 pub mod rrc;
 pub mod rsnode;
+pub mod sos;
 pub mod state;
 mod storage_errors;
 pub mod transport_observation;
@@ -6178,6 +6179,30 @@ async fn process_inbound_lxmf(
         fence
             .publish(state, || {
                 state.emit_to_all(location::CONTACT_LOCATION_EVENT, payload)
+            })
+            .await;
+    }
+
+    // A verified sender's SOS raises an alarm, with or without chat text:
+    // an update carrying only the marker and a point still counts.
+    if sig_valid == Some(true)
+        && let Some(signal) = sos::message_sos(&msg)
+        && let Some((payload, alert)) = sos::keep_inbound_sos(
+            state.db.clone(),
+            &identity_id,
+            &source_hash,
+            signal,
+            msg.timestamp(),
+            location::message_location(&msg),
+        )
+        .await
+    {
+        fence
+            .publish(state, || {
+                state.emit_to_all(sos::CONTACT_SOS_EVENT, payload);
+                if let Some(alert) = alert {
+                    state.emit_native_notification(alert);
+                }
             })
             .await;
     }

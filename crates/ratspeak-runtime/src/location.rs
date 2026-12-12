@@ -41,7 +41,7 @@ const KMH_PER_MS: f64 = 3.6;
 const MAX_FUTURE_SKEW_SECS: i64 = 600;
 
 /// One position fix, in plain units.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LocationFix {
     pub latitude: f64,
     pub longitude: f64,
