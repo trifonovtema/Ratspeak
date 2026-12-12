@@ -1,29 +1,30 @@
 ---
 name: staff-review
-description: Staff-engineer review of a commit, branch or uncommitted change in this repo - does it work, and is it written the way this project writes code (no idiomatic drift). AGENTS.md requires running it in a fresh subagent after every commit. Use also when asked to review changes before pushing.
+description: Staff-engineer review of a commit, branch or uncommitted change in this repo - does it work, and is it written the way this project writes code (no idiomatic drift). AGENTS.md requires running it in a fresh subagent before every push to GitHub. Use also when asked to review a commit, branch or change.
 ---
 
 # Staff review
 
-## How to run it (for the agent that made the commit)
+## How to run it (for the agent about to push)
 
 Run the review in a **new subagent**, not in your own context: you wrote the
 change and would review your own reasoning. Give the subagent this file and
 fill in the inputs it cannot know:
 
-- **Base**: for one commit, its parent (`<sha>~1`); for a branch, the mirror
-  branch it sits on (`master` in the firmware fork, `upstream/main` in the
-  Ratspeak fork) or the last reviewed commit.
-- **Goal**: one or two sentences in your words: what the commit is for and
+- **Base**: before a push, `origin/<branch>`, so the review covers
+  everything the push adds; for a branch not pushed yet, the mirror branch
+  it sits on (`master` in the firmware fork, `upstream/main` in the Ratspeak
+  fork). For one commit asked about, its parent (`<sha>~1`).
+- **Goal**: one or two sentences in your words: what the commits are for and
   why (the commit message plus anything the user asked that it serves).
 - **What to run**: the commands that apply (see AGENTS.md "Checks"), and
   what cannot run in the subagent (hardware on USB, a phone) so it says so
   instead of guessing.
 
-Then act on the report: fix blockers and important findings in a follow-up
-commit (review that one too), answer the questions, and tell the user what the
-review found and what you changed. Do not fix findings in the same commit
-with `--amend` after it was pushed.
+Then act on the report: fix blockers and important findings in new commits,
+answer the questions, push, and tell the user what the review found and what
+you changed. Commits that only answer the review need no second review
+before the push. Never `--amend` a commit that was pushed.
 
 ## The review prompt
 

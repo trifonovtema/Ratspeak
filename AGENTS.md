@@ -47,15 +47,16 @@ make android-install      # Android over adb
 4. Docs: update `docs/fork/README.md` when commands, platforms or the
    fork's features change.
 
-## After every commit: staff review
+## Before every push: staff review
 
-After each commit, run the `staff-review` skill
-(`.claude/skills/staff-review/SKILL.md`) in a **new subagent**. Fill in what
-it cannot know: the base (the commit's parent, or `upstream/main` for the
-whole branch), the goal of the commit in one or two sentences, which checks
-apply, and what it cannot run (a phone, a board, a second device). Act on
-the report: fix blockers and important findings in a follow-up commit and
-review that too; tell the user what the review found.
+Before each push to GitHub, run the `staff-review` skill
+(`.claude/skills/staff-review/SKILL.md`) in a **new subagent** on everything
+the push adds: base `origin/<branch>` (or `upstream/main` for a branch not
+pushed yet). Fill in what it cannot know: the goal of those commits in one
+or two sentences, which checks apply, and what it cannot run (a phone, a
+board, a second device). Act on the report: fix blockers and important
+findings in new commits, then push; tell the user what the review found.
+Commits that only answer that review need no second review before the push.
 
 ## Rules
 
@@ -81,6 +82,6 @@ review that too; tell the user what the review found.
 
 ## Skills
 
-- `staff-review` - after every commit (above).
+- `staff-review` - before every push (above).
 - `ratspeak-devices` - build, install and check the app on Mac, iPhone and
   Android, and find out why a message is not delivered.
