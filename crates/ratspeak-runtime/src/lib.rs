@@ -4394,7 +4394,7 @@ async fn run_announce_lifecycle(
 /// Fresh installs announce hourly: transport nodes rebroadcast one announce
 /// per destination an hour (Reticulum's `announce_rate_target`), and more
 /// often only gets this node rate-limited at its hubs.
-pub const DEFAULT_AUTO_ANNOUNCE_INTERVAL_SECS: u64 = 3600;
+pub const DEFAULT_AUTO_ANNOUNCE_INTERVAL_SECS: u64 = 1200;
 
 /// The interval plus up to half again, so nodes started together drift apart
 /// and the wait never undercuts the hubs' hourly target. `unit` is in [0, 1).

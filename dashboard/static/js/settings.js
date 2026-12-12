@@ -1642,6 +1642,7 @@ RS.listen('transport_mode_updated', function(data) {
 var _announceLabels = {
     0: 'Never',
     900: '15 minutes',
+    1200: '20 minutes',
     1800: '30 minutes',
     3600: '1 hour'
 };
@@ -1688,11 +1689,12 @@ var _settingsAnnounceSelect = document.getElementById('auto-announce-select');
 if (_settingsAnnounceSelect) {
     _settingsAnnounceSelect.addEventListener('click', function() {
         var current = parseInt(_settingsAnnounceSelect.getAttribute('data-value'), 10);
-        if (isNaN(current)) current = 3600;
-        var preset = [0, 900, 1800, 3600].indexOf(current) !== -1;
+        if (isNaN(current)) current = 1200;
+        var preset = [0, 900, 1200, 1800, 3600].indexOf(current) !== -1;
         _settingsOpenSelect(_settingsAnnounceSelect, 'Auto-announce', [
             { label: 'Never', value: '0', hint: 'Announce only when you choose.' },
             { label: '15 minutes', value: '900' },
+            { label: '20 minutes', value: '1200' },
             { label: '30 minutes', value: '1800' },
             { label: '1 hour', value: '3600' },
             { separator: true },
