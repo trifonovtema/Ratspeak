@@ -2978,6 +2978,16 @@ impl LxmfManager {
         &mut self,
         request: MessageSendRequest<'_>,
     ) -> Result<LxmfQueuedMessage, LxmfSubmissionFailure> {
+        self.send_message_with_fields(request, Vec::new())
+    }
+
+    /// A chat message that also carries `fields`, written to the chat like
+    /// any other: an SOS sends its text with a point and its marker.
+    pub fn send_message_with_fields(
+        &mut self,
+        request: MessageSendRequest<'_>,
+        fields: Vec<(u8, Vec<u8>)>,
+    ) -> Result<LxmfQueuedMessage, LxmfSubmissionFailure> {
         let preference = request.preference;
         let method = self.pick_delivery_method(
             request.db_pool,
@@ -2998,39 +3008,9 @@ impl LxmfManager {
             reply_to_preview: None,
             renderer: request.renderer,
             thread: request.thread,
-            extra_fields: Vec::new(),
-        })
-        .ok_or(LxmfSubmissionFailure::PreparationFailed)
-    }
-
-    /// A chat message that also carries `fields`, written to the chat like
-    /// any other: an SOS sends its text with a point and its marker.
-    pub fn send_message_with_fields(
-        &mut self,
-        request: MessageSendRequest<'_>,
-        fields: Vec<(u8, Vec<u8>)>,
-    ) -> Option<LxmfQueuedMessage> {
-        let method = self.pick_delivery_method(
-            request.db_pool,
-            request.dest_hash_hex,
-            request.preference,
-            request.profile,
-        );
-        self.send_message_with_method_internal(MessageWithMethodRequest {
-            dest_hash_hex: request.dest_hash_hex,
-            content: request.content,
-            title: request.title,
-            db_pool: request.db_pool,
-            identity_id: request.identity_id,
-            delivery_method: method,
-            preference: request.preference,
-            profile: request.profile,
-            reply_to_id: None,
-            reply_to_preview: None,
-            renderer: request.renderer,
-            thread: request.thread,
             extra_fields: fields,
         })
+        .ok_or(LxmfSubmissionFailure::PreparationFailed)
     }
 
     pub fn send_reply_with_preference(

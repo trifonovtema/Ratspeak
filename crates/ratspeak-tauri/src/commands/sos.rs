@@ -21,15 +21,18 @@ use serde_json::{Value, json};
 use tauri::State;
 
 use crate::commands::location::{
-    contact_hash, identity, location_db_error, publish_shares, unix_now,
+    contact_hash, identity, location_db_error, map_enabled, publish_shares, unix_now,
 };
-use crate::commands::messaging::{broadcast_conversations, wait_while_messaging_starts};
+use crate::commands::messaging::{
+    broadcast_conversations, record_lxmf_delivery_queued,
+    schedule_announce_after_user_send_from_origin, wait_while_messaging_starts,
+};
 use crate::commands::shared::hydrate_contact_identity_for_send;
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::helpers::active_identity_id;
-use crate::lxmf::{DeliveryPreference, DeliveryProfile, MessageSendRequest};
-use crate::state::AppState;
+use crate::lxmf::{DeliveryPreference, DeliveryProfile, LxmfQueuedMessage, MessageSendRequest};
+use crate::state::{ActivityRequestFence, AppState};
 use ratspeak_runtime::location::{self, LocationFix, LocationPrecision};
 use ratspeak_runtime::sos::{self, ActiveSos, ShareTerms, SosMarker, SosState};
 
@@ -181,7 +184,7 @@ enum Begun {
 /// Take over each emergency contact's share for the SOS and keep the SOS.
 /// Shares the contacts already had are remembered, to give back later.
 fn begin_sos(pool: &db::DbPool, identity_id: &str, now: f64) -> Result<Begun, String> {
-    if let Some(active) = sos::load_active_sos(pool) {
+    if let Some(active) = sos::load_live_active_sos(pool) {
         return Ok(if active.identity_id == identity_id {
             Begun::AlreadyOn(active)
         } else {
@@ -233,14 +236,17 @@ fn take_over_shares(pool: &db::DbPool, active: &ActiveSos, now: f64) -> Result<(
 }
 
 /// Hand a chat message carrying `fields` to the router, while the identity
-/// that owns the SOS is still the active one. Returns its id.
+/// that owns the SOS is still the active one, and follow it up as every
+/// message a person sends is: a path announce if needed and its delivery in
+/// Activity. Returns what was queued.
 async fn send_text(
     state: &Arc<AppState>,
+    fence: ActivityRequestFence,
     identity_id: &str,
     dest_hash: &str,
     content: String,
     fields: Vec<(u8, Vec<u8>)>,
-) -> Option<String> {
+) -> Option<LxmfQueuedMessage> {
     let _ = hydrate_contact_identity_for_send(state, dest_hash).await;
     let _identity = state.identity_switch_lock.lock_routine().await;
     if active_identity_id(state) != identity_id {
@@ -248,7 +254,7 @@ async fn send_text(
     }
     let st = Arc::clone(state);
     let (dest, id) = (dest_hash.to_string(), identity_id.to_string());
-    tokio::task::spawn_blocking(move || {
+    let queued = tokio::task::spawn_blocking(move || {
         let mut lxmf = st.lxmf.lock().ok()?;
         let mgr = lxmf.as_mut()?;
         mgr.send_message_with_fields(
@@ -265,11 +271,14 @@ async fn send_text(
             },
             fields,
         )
-        .map(|queued| queued.message_id)
+        .ok()
     })
     .await
     .ok()
-    .flatten()
+    .flatten()?;
+    schedule_announce_after_user_send_from_origin(state, dest_hash, fence);
+    record_lxmf_delivery_queued(state, fence, &queued.message_id, dest_hash, queued.method);
+    Some(queued)
 }
 
 /// Send the alarm to one contact. With a fresh fix it carries the point and
@@ -277,6 +286,7 @@ async fn send_text(
 /// minutes, with one more point a minute on, as a new share does.
 async fn send_alarm(
     state: &Arc<AppState>,
+    fence: ActivityRequestFence,
     active: &ActiveSos,
     dest_hash: &str,
     text: &str,
@@ -306,9 +316,16 @@ async fn send_alarm(
         }
         None => None,
     };
-    let sent = send_text(state, identity_id, dest_hash, text.to_string(), fields)
-        .await
-        .is_some();
+    let sent = send_text(
+        state,
+        fence,
+        identity_id,
+        dest_hash,
+        text.to_string(),
+        fields,
+    )
+    .await
+    .is_some();
     if let (Some(fix), Some(previous)) = (fix, claimed) {
         if sent {
             location::remember_sent_fix(identity_id, dest_hash, fix);
@@ -333,8 +350,20 @@ fn emit_sos(state: &AppState, active: Option<&ActiveSos>) {
 /// on changes nothing.
 #[tauri::command]
 pub async fn start_sos(state: State<'_, Arc<AppState>>, args: StartSosArgs) -> AppResult<Value> {
-    wait_while_messaging_starts(&state).await;
-    let identity_id = identity(&state)?;
+    let now = unix_now() as i64;
+    let fix = location::own_fix().filter(|fix| now - fix.fixed_at <= FRESH_FIX_SECS);
+    begin_sos_command(&state, args.local_time.as_deref(), fix).await
+}
+
+/// Start an SOS; `fix` is this device's last fix, if fresh enough to send.
+async fn begin_sos_command(
+    state: &Arc<AppState>,
+    local_time: Option<&str>,
+    fix: Option<LocationFix>,
+) -> AppResult<Value> {
+    let fence = state.activity_request_fence();
+    wait_while_messaging_starts(state).await;
+    let identity_id = identity(state)?;
     let now = unix_now();
     let id_c = identity_id.clone();
     let begun = db::spawn_db(state.db.clone(), move |p| begin_sos(&p, &id_c, now))
@@ -357,21 +386,20 @@ pub async fn start_sos(state: State<'_, Arc<AppState>>, args: StartSosArgs) -> A
             ));
         }
     };
-    emit_sos(&state, Some(&active));
-    publish_shares(&state, identity_id.clone()).await;
-    let fix = location::own_fix().filter(|fix| now as i64 - fix.fixed_at <= FRESH_FIX_SECS);
-    let text = sos_text(args.local_time.as_deref());
+    emit_sos(state, Some(&active));
+    publish_shares(state, identity_id.clone()).await;
+    let text = sos_text(local_time);
     let mut sent = 0usize;
     for hash in &active.contacts {
-        if send_alarm(&state, &active, hash, &text, fix).await {
+        if send_alarm(state, fence, &active, hash, &text, fix).await {
             sent += 1;
         }
     }
     if sent > 0 {
         state.lxmf_notify.notify_one();
-        broadcast_conversations(Arc::clone(&state));
+        broadcast_conversations(Arc::clone(state));
     }
-    let map_on = map_enabled(&state).await;
+    let map_on = map_enabled(state).await.unwrap_or(false);
     tracing::info!(contacts = active.contacts.len(), sent, "SOS started");
     Ok(json!({
         "ok": true,
@@ -380,14 +408,6 @@ pub async fn start_sos(state: State<'_, Arc<AppState>>, args: StartSosArgs) -> A
         "located": fix.is_some(),
         "map_enabled": map_on,
     }))
-}
-
-async fn map_enabled(state: &AppState) -> bool {
-    db::spawn_db(state.db.clone(), |p| {
-        db::get_setting(&p, db::locations::MAP_ENABLED_SETTING).is_some_and(|v| v == "true")
-    })
-    .await
-    .unwrap_or(false)
 }
 
 /// Give each SOS contact back the share it had before, and stop the shares
@@ -423,14 +443,19 @@ fn end_sos(pool: &db::DbPool, active: &ActiveSos, now: f64) -> Result<Vec<String
 /// Shares that were on before the SOS go on as before.
 #[tauri::command]
 pub async fn stop_sos(state: State<'_, Arc<AppState>>) -> AppResult<Value> {
-    wait_while_messaging_starts(&state).await;
-    let identity_id = identity(&state)?;
+    end_sos_command(&state).await
+}
+
+async fn end_sos_command(state: &Arc<AppState>) -> AppResult<Value> {
+    let fence = state.activity_request_fence();
+    wait_while_messaging_starts(state).await;
+    let identity_id = identity(state)?;
     let now = unix_now();
-    let Some(active) = db::spawn_db(state.db.clone(), |p| sos::load_active_sos(&p))
+    let Some(active) = db::spawn_db(state.db.clone(), |p| sos::load_live_active_sos(&p))
         .await
         .map_err(sos_task_failed)?
     else {
-        emit_sos(&state, None);
+        emit_sos(state, None);
         return Ok(json!({ "ok": true, "sent": 0 }));
     };
     if active.identity_id != identity_id {
@@ -447,8 +472,8 @@ pub async fn stop_sos(state: State<'_, Arc<AppState>>) -> AppResult<Value> {
         location::forget_sent_fix(&identity_id, hash);
         location::forget_location_delivery(&identity_id, hash);
     }
-    emit_sos(&state, None);
-    publish_shares(&state, identity_id.clone()).await;
+    emit_sos(state, None);
+    publish_shares(state, identity_id.clone()).await;
     let marker = SosMarker {
         state: SosState::Cancelled,
         started_at: active.started_at,
@@ -457,7 +482,8 @@ pub async fn stop_sos(state: State<'_, Arc<AppState>>) -> AppResult<Value> {
     for hash in &active.contacts {
         let fields = sos::sos_marker_fields(marker);
         if send_text(
-            &state,
+            state,
+            fence,
             &identity_id,
             hash,
             sos::SOS_CANCEL_TEXT.into(),
@@ -471,7 +497,7 @@ pub async fn stop_sos(state: State<'_, Arc<AppState>>) -> AppResult<Value> {
     }
     if sent > 0 {
         state.lxmf_notify.notify_one();
-        broadcast_conversations(Arc::clone(&state));
+        broadcast_conversations(Arc::clone(state));
     }
     tracing::info!(contacts = active.contacts.len(), sent, "SOS ended");
     Ok(json!({ "ok": true, "sent": sent }))
@@ -550,6 +576,8 @@ mod tests {
         let manager = r2d2_sqlite::SqliteConnectionManager::memory();
         let pool = r2d2::Pool::builder().max_size(1).build(manager).unwrap();
         db::init_schema(&pool).unwrap();
+        db::save_identity(&pool, ME, ME, "Me", "Me");
+        db::save_identity(&pool, "other", "other", "Other", "Other");
         pool
     }
 
@@ -586,6 +614,48 @@ mod tests {
         assert!(matches!(
             begin_sos(&pool, "other", 200.0).unwrap(),
             Begun::OtherIdentity
+        ));
+    }
+
+    // An SOS left behind by a deleted identity blocks no one: the next
+    // identity to start one clears it.
+    #[test]
+    fn a_deleted_identitys_sos_does_not_block_a_new_one() {
+        let pool = pool();
+        with_contacts(&pool);
+        db::save_contact(&pool, ALICE, Some("Alice"), "trusted", "other");
+        sos::save_emergency_contacts(&pool, "other", &[ALICE.into()]).unwrap();
+        assert!(matches!(
+            begin_sos(&pool, "other", 100.0).unwrap(),
+            Begun::Started(_)
+        ));
+        assert!(matches!(
+            begin_sos(&pool, ME, 150.0).unwrap(),
+            Begun::OtherIdentity
+        ));
+        // Deleted the way the app does: the SOS goes with it.
+        db::delete_identity(&pool, "other", true).unwrap();
+        sos::forget_identity(&pool, "other", true).unwrap();
+        assert!(matches!(
+            begin_sos(&pool, ME, 200.0).unwrap(),
+            Begun::Started(ref a) if a.identity_id == ME
+        ));
+        // And one left from before that fix, with the identity gone, is
+        // cleared when the next SOS starts.
+        sos::clear_active_sos(&pool).unwrap();
+        sos::save_active_sos(
+            &pool,
+            &ActiveSos {
+                identity_id: "gone".into(),
+                started_at: 1,
+                contacts: vec![ALICE.into()],
+                restore: BTreeMap::new(),
+            },
+        )
+        .unwrap();
+        assert!(matches!(
+            begin_sos(&pool, ME, 300.0).unwrap(),
+            Begun::Started(_)
         ));
     }
 
@@ -668,5 +738,135 @@ mod tests {
                 .unwrap()
                 .contains(&ALICE.to_string())
         );
+    }
+
+    /// An app state with a messaging manager, `ME` active, and Alice a saved
+    /// contact whose key is known, so messages to her are queued for real.
+    fn command_state() -> (tempfile::TempDir, Arc<AppState>, String) {
+        use rns_identity::destination::Destination;
+        let dir = tempfile::tempdir().unwrap();
+        crate::lxmf::initialize_storage_namespace(dir.path()).unwrap();
+        let pool = db::init_pool(dir.path()).unwrap();
+        db::init_schema(&pool).unwrap();
+        db::save_identity(&pool, ME, ME, "Me", "Me");
+        db::set_active_identity(&pool, ME).unwrap();
+        let state = Arc::new(AppState::new(
+            crate::config::DashboardConfig::from_env_and_defaults(dir.path().into()),
+            pool,
+            Arc::new(ratspeak_core::NoopEmitter),
+            Arc::new(ratspeak_core::NoopNotifier),
+        ));
+        *state.lxmf.lock().unwrap() =
+            Some(crate::lxmf::LxmfManager::load_or_create(dir.path(), None, None).unwrap());
+        let alice = rns_identity::identity::Identity::new();
+        let dest = hex::encode(Destination::hash_from_name_and_identity(
+            ratspeak_core::LXMF_DELIVERY_APP_NAME,
+            Some(&alice.hash),
+        ));
+        db::save_contact_with_identity_pubkey(
+            &state.db,
+            &dest,
+            Some("Alice"),
+            Some(&hex::encode(alice.get_public_key())),
+            "trusted",
+            ME,
+        );
+        sos::save_emergency_contacts(&state.db, ME, std::slice::from_ref(&dest)).unwrap();
+        (dir, state, dest)
+    }
+
+    /// The queued messages to `dest`, oldest first.
+    fn queued_to(state: &AppState, dest: &str) -> Vec<lxmf_core::message_api::LxMessage> {
+        let lxmf = state.lxmf.lock().unwrap();
+        lxmf.as_ref()
+            .unwrap()
+            .router
+            .pending_outbound
+            .iter()
+            .filter(|m| hex::encode(m.destination_hash()) == dest)
+            .cloned()
+            .collect()
+    }
+
+    // The alarm goes out as a chat message with the point and the active
+    // marker; "I'm safe" sends the cancel with the cancelled marker. Both
+    // land in the chat like any message.
+    #[tokio::test]
+    async fn the_alarm_and_the_cancel_carry_the_marker_and_the_point() {
+        let (_dir, state, alice) = command_state();
+        let now = unix_now() as i64;
+        let fix = LocationFix {
+            latitude: 52.520008,
+            longitude: 13.404954,
+            altitude: 0.0,
+            speed: 0.0,
+            bearing: 0.0,
+            accuracy: 8.0,
+            fixed_at: now,
+        };
+        let result = begin_sos_command(&state, Some("14:05"), Some(fix))
+            .await
+            .unwrap();
+        assert_eq!(result["sent"], 1);
+        assert_eq!(result["located"], true);
+        let started_at = result["active"]["started_at"].as_i64().unwrap();
+        let queued = queued_to(&state, &alice);
+        assert_eq!(queued.len(), 1);
+        assert_eq!(queued[0].content_text(), "SOS 14:05");
+        assert_eq!(
+            sos::message_sos(&queued[0]),
+            Some(sos::SosSignal::Raised { started_at })
+        );
+        let sent = location::message_location(&queued[0]).unwrap();
+        assert_eq!((sent.latitude, sent.longitude), (52.520008, 13.404954));
+        // The alarm counts as the share's first point: the next waits.
+        let id = ME.to_string();
+        let early = db::locations::claim_location_share_send(
+            &state.db,
+            &id,
+            &alice,
+            unix_now() + 60.0,
+            false,
+        )
+        .unwrap();
+        assert!(early.is_none());
+
+        // Starting again while it is on sends nothing more.
+        let again = begin_sos_command(&state, None, None).await.unwrap();
+        assert_eq!(again["sent"], 0);
+        assert_eq!(queued_to(&state, &alice).len(), 1);
+
+        let result = end_sos_command(&state).await.unwrap();
+        assert_eq!(result["sent"], 1);
+        let queued = queued_to(&state, &alice);
+        assert_eq!(queued.len(), 2);
+        assert_eq!(queued[1].content_text(), sos::SOS_CANCEL_TEXT);
+        assert_eq!(
+            sos::message_sos(&queued[1]),
+            Some(sos::SosSignal::Cancelled)
+        );
+        assert_eq!(location::message_location(&queued[1]), None);
+        assert_eq!(sos::load_active_sos(&state.db), None);
+        assert!(
+            db::locations::location_shares(&state.db, ME, unix_now())
+                .unwrap()
+                .is_empty(),
+            "the share the SOS started stops with it"
+        );
+    }
+
+    // While the SOS is on, its contacts' shares cannot be changed or stopped
+    // from the Map page; other contacts' can, and so can hers once it ends.
+    #[tokio::test]
+    async fn an_sos_contacts_share_is_held_until_i_am_safe() {
+        let (_dir, state, alice) = command_state();
+        assert!(refuse_share_change(&state, ME, &alice).await.is_ok());
+        begin_sos_command(&state, None, None).await.unwrap();
+        let error = refuse_share_change(&state, ME, &alice).await.unwrap_err();
+        assert_eq!(error.code, "conflict");
+        assert!(refuse_share_change(&state, ME, BOB).await.is_ok());
+        assert!(refuse_share_change(&state, "other", &alice).await.is_ok());
+        end_sos_command(&state).await.unwrap();
+        assert!(refuse_share_change(&state, ME, &alice).await.is_ok());
     }
 }

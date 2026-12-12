@@ -465,7 +465,7 @@ pub async fn publish_fix(state: &Arc<AppState>, args: PublishMyLocationArgs) -> 
     Ok(json!({ "ok": true, "sent": sent, "sharing": shares.len() }))
 }
 
-async fn map_enabled(state: &AppState) -> AppResult<bool> {
+pub(crate) async fn map_enabled(state: &AppState) -> AppResult<bool> {
     db::spawn_db(state.db.clone(), |p| {
         db::get_setting(&p, MAP_ENABLED_SETTING).is_some_and(|value| value == "true")
     })
