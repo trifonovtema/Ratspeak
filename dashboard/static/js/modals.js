@@ -1064,10 +1064,10 @@ function _rnodeApplyDefaultRadioControls() {
         regionKey,
         presetKey,
         region ? region.freq : 868825000,
-        preset ? preset.bw : 250000,
-        preset ? preset.sf : 9,
-        preset ? preset.cr : 5,
-        preset ? preset.tx : 17,
+        preset ? preset.bw : 125000,
+        preset ? preset.sf : 7,
+        preset ? preset.cr : 7,
+        preset ? preset.tx : 14,
         false
     );
 }
@@ -1466,10 +1466,10 @@ function openRnodeModal(mode, editIface, prefill) {
     _rnodeResetPublicMap();
     if (editIface) {
         var freq = _ifaceInt(editIface, 'frequency', 868825000);
-        var bw = _ifaceInt(editIface, 'bandwidth', 250000);
-        var sf = _ifaceInt(editIface, 'spreadingfactor', 9);
-        var cr = _ifaceInt(editIface, 'codingrate', 5);
-        var tx = _ifaceInt(editIface, 'txpower', 17);
+        var bw = _ifaceInt(editIface, 'bandwidth', 125000);
+        var sf = _ifaceInt(editIface, 'spreadingfactor', 7);
+        var cr = _ifaceInt(editIface, 'codingrate', 7);
+        var tx = _ifaceInt(editIface, 'txpower', 14);
         var airtimeShortRaw = parseFloat(_ifaceString(editIface, 'airtime_limit_short', ''));
         var airtimeLongRaw = parseFloat(_ifaceString(editIface, 'airtime_limit_long', ''));
         var airtimeShort = isNaN(airtimeShortRaw) ? null : airtimeShortRaw;
