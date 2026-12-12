@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build this Ratspeak fork and install it on an iPhone connected by cable,
 # signed with your own Apple ID (a free personal team works).
 #

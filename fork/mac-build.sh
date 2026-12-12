@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build this Ratspeak fork as its own Mac app ("Tema Ratspeak.app",
 # dev.tema.ratspeak), separate from the official Ratspeak in /Applications.
 #
@@ -20,5 +20,5 @@ cd "$APP_DIR"
 bash ../dashboard/build-css.sh
 unset TAURI_CONFIG TAURI_DEV_HOST
 CONFIG=$(python3 -I -c 'import json,sys; print(json.dumps({"identifier": sys.argv[1], "productName": sys.argv[2]}))' "$APP_ID" "$APP_NAME")
-cargo tauri build --debug --bundles app --config "$CONFIG"
+cargo tauri build --debug --bundles app --config "$CONFIG" -- --locked
 echo "App: $APP_DIR/target/debug/bundle/macos/$APP_NAME.app"

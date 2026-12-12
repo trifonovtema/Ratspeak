@@ -6,7 +6,8 @@ MAC_APP  := src-tauri/target/debug/bundle/macos/$(APP_NAME).app
 TEST_PROFILE ?= $(abspath ..)/dev-data
 
 .PHONY: help deps css mac mac-run mac-run-test ios android android-install \
-	android-release check check-quick fmt test test-dashboard clippy api sync-upstream
+	android-release check check-quick fmt fmt-check ci-scripts test test-dashboard \
+	clippy clippy-ios api sync-upstream
 
 help:
 	@echo "make deps            sibling repos (rsReticulum, rsLXMF, rsLXST, lrgp-rs) at the pinned commits"
@@ -17,9 +18,17 @@ help:
 	@echo "make android         debug APK"
 	@echo "make android-install debug APK installed with adb"
 	@echo "make android-release signed release APK into ../dist"
+	@echo "make css             rebuild the dashboard CSS"
+	@echo "make fmt             format the Rust code (fmt-check only checks)"
 	@echo "make check-quick     format check, the db and runtime unit tests, dashboard tests"
-	@echo "make api             public API snapshots match the code (tools/check-api-*.py)"
-	@echo "make check           everything CI runs on desktop (long: run in the background)"
+	@echo "make ci-scripts      CI's script checks (shell syntax, release scripts, pins)"
+	@echo "make test-dashboard  dashboard JS tests"
+	@echo "make api             public API snapshots and manifests (needs cargo-public-api)"
+	@echo "make test            all Rust tests CI runs on macOS"
+	@echo "make clippy          clippy for the workspace and the app (clippy-ios: iOS sim)"
+	@echo "make check           CI's api, test, lint and iOS clippy jobs (long: run in the"
+	@echo "                     background). Only in CI: the MSRV jobs, Android clippy,"
+	@echo "                     the Android build checks and Linux/Windows tests"
 	@echo "make sync-upstream   fetch upstream Ratspeak and show what is new"
 
 deps:
@@ -50,12 +59,23 @@ android-release:
 	RELEASE=1 bash fork/android-build.sh
 
 fmt:
+	cargo fmt --all
+
+fmt-check:
 	cargo fmt --all -- --check
+
+# ci.yml "test" job's script steps, plus fork/*.sh.
+ci-scripts:
+	@for s in dashboard/build-css.sh scripts/release/*.sh fork/*.sh; do bash -n "$$s" || exit 1; done
+	python3 scripts/release/assert-android-jni-boundaries.py source
+	python3 -m unittest discover -s scripts/release -p 'test_android_page_alignment.py'
+	bash scripts/ci/check-workflow-dependency-pins.sh
+	node --test scripts/release/*.test.mjs
 
 test-dashboard:
 	@for t in scripts/dashboard/test_*.js; do node "$$t" || exit 1; done
 
-check-quick: fmt test-dashboard
+check-quick: fmt-check test-dashboard
 	cargo test -p ratspeak-db --locked
 	cargo test -p ratspeak-runtime --lib --locked
 
@@ -63,17 +83,23 @@ test: css
 	cargo test --workspace --features ratspeak-tauri/hardware --locked
 	cargo test -p ratspeak-runtime -p ratspeak-tauri --features ratspeak-tauri/lxst-voice --locked
 	cargo test --manifest-path src-tauri/Cargo.toml --locked
+	cargo test -p ratspeak-runtime --lib --all-features --locked storage_namespace_
 
 clippy:
 	cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 	cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets --all-features --locked -- -D warnings
 
+clippy-ios:
+	cargo clippy --manifest-path src-tauri/Cargo.toml --target aarch64-apple-ios-sim --all-targets --all-features --locked -- -D warnings
+
 api:
 	python3 tools/check-api-baseline.py
+	python3 scripts/ci/check-btleplug-integration.py
 	python3 tools/check-api-manifest.py
 	python3 tools/check-api-compatibility.py
+	bash scripts/release/assert-ios-project-metadata.sh .
 
-check: fmt test-dashboard api test clippy
+check: fmt-check ci-scripts test-dashboard api test clippy clippy-ios
 
 sync-upstream:
 	bash fork/sync-upstream.sh

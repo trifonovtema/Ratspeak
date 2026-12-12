@@ -21,8 +21,9 @@ NEW=$(git rev-list --count "$MIRROR..upstream/main")
 echo "upstream/main has $NEW commit(s) not in $MIRROR:"
 git log --oneline -50 "$MIRROR..upstream/main"
 echo
-echo "$BRANCH carries $(git rev-list --count "upstream/main..$BRANCH") commit(s) on top of upstream/main."
-if [ "${1:-}" != --apply ] || [ "$NEW" = 0 ]; then
+BEHIND=$(git rev-list --count "$BRANCH..upstream/main")
+echo "$BRANCH is $BEHIND commit(s) behind upstream/main and carries $(git rev-list --count "upstream/main..$BRANCH") on top of it."
+if [ "${1:-}" != --apply ] || [ "$BEHIND" = 0 ]; then
   exit 0
 fi
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then

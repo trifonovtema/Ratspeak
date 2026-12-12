@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Build this Ratspeak fork as its own Android app ("Tema Ratspeak",
 # dev.tema.ratspeak), so it installs beside the official Ratspeak.
 #
@@ -20,7 +20,8 @@ set -euo pipefail
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 APP_DIR=$REPO/src-tauri
-APP_ID=${APP_ID:-dev.$(id -un).ratspeak}
+# Android ids allow only letters, digits and _ in each part.
+APP_ID=${APP_ID:-dev.$(id -un | tr -c 'A-Za-z0-9_\n' _).ratspeak}
 APP_NAME=${APP_NAME:-Tema Ratspeak}
 TARGET=${TARGET:-aarch64}
 RELEASE=${RELEASE:-0}
@@ -28,6 +29,10 @@ KEYS=${KEYS:-$REPO/../keys}
 DIST=${DIST:-$REPO/../dist}
 if [ "$RELEASE" = 1 ] && [ ! -f "$KEYS/keystore.properties" ]; then
   echo "No release key found in $KEYS (tema-ratspeak-release.jks + keystore.properties)." >&2
+  exit 1
+fi
+if [ "$RELEASE" = 1 ] && ! grep -q '^storeFile=/' "$KEYS/keystore.properties"; then
+  echo "$KEYS/keystore.properties: storeFile must be an absolute path (docs/fork/README.md, Android)." >&2
   exit 1
 fi
 
