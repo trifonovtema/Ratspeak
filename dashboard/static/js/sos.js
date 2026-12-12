@@ -1,4 +1,4 @@
-// SOS: held for three seconds, then five to change one's mind, it sends an
+// SOS: held for two seconds, then five to change one's mind, it sends an
 // alarm to the emergency contacts and shares an exact location with them
 // every five minutes until "I'm safe" (crates/ratspeak-tauri/src/commands/sos.rs).
 // A contact's SOS fills the screen with who, when and where, sounds an alarm,
@@ -9,7 +9,7 @@
 (function() {
     'use strict';
 
-    var HOLD_MS = 3000;
+    var HOLD_MS = 2000;
     var COUNTDOWN_SECS = 5;
     var SIREN_MS = 60000;
     var REPLY_TEXT = 'Seen your SOS, I\'m on my way.';
@@ -81,21 +81,21 @@
     }
 
     // ---- the button ----
-    var HOLD_LABEL = 'SOS. Press and hold for 3 seconds to alert your emergency contacts.';
+    var HOLD_LABEL = 'SOS. Press and hold for 2 seconds to alert your emergency contacts.';
     var CARD_HTML = '<section class="ui-card sos-card" aria-labelledby="sos-card-title">' +
         '<div class="sos-card-main"><h2 class="ui-card-title" id="sos-card-title">Emergency SOS</h2>' +
         '<p class="sos-card-sub" id="sos-card-sub"></p></div>' +
         '<button type="button" class="sos-btn" data-sos-hold aria-label="' + HOLD_LABEL + '" aria-describedby="sos-card-sub">' +
         '<span class="sos-btn-ring" aria-hidden="true"></span><span class="sos-btn-text">SOS</span></button></section>';
-    var FAB_HTML = '<div class="sos-fab ui-phone-only" id="sos-fab">' +
-        '<button type="button" class="sos-btn sos-btn--fab" data-sos-hold aria-label="' + HOLD_LABEL + '" title="Hold for SOS">' +
-        '<span class="sos-btn-ring" aria-hidden="true"></span><span class="sos-btn-text">SOS</span></button></div>';
+    // Phone: a fifth tab, before More, on every main screen.
+    var TAB_HTML = '<button type="button" class="ui-tab sos-tab" id="sos-tab" data-sos-hold aria-label="' + HOLD_LABEL + '" title="Hold for SOS">' +
+        '<span class="sos-tab-mark"><span class="sos-btn-ring" aria-hidden="true"></span><span class="sos-btn-text">SOS</span></span></button>';
 
     function addButtons() {
         var head = document.querySelector('#view-dashboard .home-head');
         if (head && !document.querySelector('.sos-card')) head.insertAdjacentHTML('afterend', CARD_HTML);
-        var peers = document.getElementById('view-peers');
-        if (peers && !document.getElementById('sos-fab')) peers.insertAdjacentHTML('beforeend', FAB_HTML);
+        var more = document.getElementById('bottom-bar-hamburger');
+        if (more && !document.getElementById('sos-tab')) more.insertAdjacentHTML('beforebegin', TAB_HTML);
         Array.prototype.forEach.call(document.querySelectorAll('[data-sos-hold]'), bindHold);
         var sub = document.getElementById('sos-card-sub');
         if (sub) sub.addEventListener('click', function(e) { if (e.target.closest('[data-sos-choose]')) chooseContacts(); });
@@ -107,7 +107,7 @@
         if (sub) {
             if (_active) sub.textContent = 'SOS is on. Your emergency contacts get your exact location every 5 minutes.';
             else if (!_contacts.length) sub.innerHTML = 'Choose who gets your SOS first. <button type="button" class="ui-link" data-sos-choose>Choose emergency contacts</button>';
-            else sub.textContent = 'Hold for 3 seconds to alert ' + contactNames() + ' and share where you are.';
+            else sub.textContent = 'Hold for 2 seconds to alert ' + contactNames() + ' and share where you are.';
         }
         Array.prototype.forEach.call(document.querySelectorAll('[data-sos-hold]'), function(button) {
             button.disabled = !!_active;
@@ -121,7 +121,7 @@
         return names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more';
     }
 
-    // Held for three seconds by pointer, or by Space or Enter: anything
+    // Held for two seconds by pointer, or by Space or Enter: anything
     // shorter says how it works instead.
     function bindHold(button) {
         if (button.dataset.sosBound) return;
@@ -149,7 +149,7 @@
             clearTimeout(timer);
             timer = null;
             button.classList.remove('is-holding');
-            if (!done) toast('Hold the SOS button for 3 seconds to send an alarm.', 'toast-info', 3500);
+            if (!done) toast('Hold the SOS button for 2 seconds to send an alarm.', 'toast-info', 3500);
         }
         button.addEventListener('pointerdown', start);
         button.addEventListener('pointerup', end);
@@ -312,7 +312,7 @@
         var desc = document.getElementById('settings-sos-contacts');
         if (!desc) return;
         desc.textContent = _contacts.length
-            ? contactNames() + ' get your SOS. Hold the SOS button for 3 seconds to send it.'
+            ? contactNames() + ' get your SOS. Hold the SOS button for 2 seconds to send it.'
             : 'No one yet. They get your SOS and where you are.';
     }
 

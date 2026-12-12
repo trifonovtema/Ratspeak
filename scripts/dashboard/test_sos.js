@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// SOS: the button sends only after a three-second hold and a five-second
+// SOS: the button sends only after a two-second hold and a five-second
 // countdown; a contact's alarm fills the screen once, its updates refresh it,
 // and its end closes it; the Map page keeps an SOS sharing with the page off.
 
@@ -118,19 +118,20 @@ assert.strictEqual(RS.sos.since(at - 50 * 3600), '2 days');
 (async function() {
     sos.setContacts([{ hash: 'a'.repeat(32), display_name: 'Alice' }]);
 
-    // A tap, or a hold shorter than three seconds, only says how it works.
+    // A tap, or a hold shorter than two seconds, only says how it works.
     holdButton.handlers.pointerdown({ type: 'pointerdown', button: 0 });
     assert(holdButton.classes['is-holding']);
     holdButton.handlers.pointerup({});
     assert(!holdButton.classes['is-holding']);
-    assert.deepStrictEqual(toasts.map(function(t) { return t[0]; }), ['Hold the SOS button for 3 seconds to send an alarm.']);
+    assert.deepStrictEqual(toasts.map(function(t) { return t[0]; }), ['Hold the SOS button for 2 seconds to send an alarm.']);
     runTimers(3000);
     assert.strictEqual(dialogs.length, 0, 'no countdown after a short press');
 
-    // Three seconds held opens the countdown; five seconds later it sends.
+    // Two seconds held opens the countdown; five seconds later it sends.
     answers.start_sos = { ok: true, active: null, sent: 1, located: true, map_enabled: true };
     holdButton.handlers.pointerdown({ type: 'pointerdown', button: 0 });
-    runTimers(3000);
+    assert(timers.some(function(t) { return t.ms === 2000 && !t.ran && !t.cleared; }), 'the hold is two seconds');
+    runTimers(2000);
     assert.strictEqual(dialogs.length, 1);
     assert.strictEqual(dialogs[0].opts.title, 'Sending SOS');
     for (var i = 0; i < 4; i++) runTimers(1000);
@@ -147,7 +148,7 @@ assert.strictEqual(RS.sos.since(at - 50 * 3600), '2 days');
 
     // Cancel, Escape or the scrim during the countdown: nothing is sent.
     holdButton.handlers.pointerdown({ type: 'pointerdown', button: 0 });
-    runTimers(3000);
+    runTimers(2000);
     assert.strictEqual(dialogs.length, 2);
     dialogs[1].close(null);
     runTimers(1000);

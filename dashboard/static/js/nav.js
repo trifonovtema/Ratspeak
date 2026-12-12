@@ -801,8 +801,11 @@ function initBottomBar() {
         delayMs: DELAY,
         moveCancelPx: RS.gestures.LONG_PRESS_MOVE_CANCEL_PX,
         // Skip when touch lands in the OS home-indicator strip or during setup.
+        // The SOS tab's own hold (sos.js) is not an announce.
         excludeZone: function(touch) {
             if (typeof _isSetupActive === 'function' && _isSetupActive()) return true;
+            var hit = document.elementFromPoint(touch.clientX, touch.clientY);
+            if (hit && hit.closest && hit.closest('[data-sos-hold]')) return true;
             var sab = _sabPx();
             return sab > 0 && touch.clientY > window.innerHeight - sab;
         },
