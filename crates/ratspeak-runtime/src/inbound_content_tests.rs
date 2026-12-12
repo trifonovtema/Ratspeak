@@ -1101,15 +1101,27 @@ async fn a_verified_sos_raises_one_alarm_until_it_is_cancelled() {
 }
 
 // A board's preset sends the plain text "SOS": an alarm without a point.
-// A sender whose key we do not know cannot be told apart from anyone, so
-// its text arrives as a message but raises no alarm.
+// A sender whose key we do not know cannot be told apart from anyone, and a
+// verified sender who is not a saved contact could start a false alarm, so
+// either one's text arrives as a message but raises no alarm.
 #[tokio::test]
-async fn a_plain_sos_text_counts_only_from_a_verified_sender() {
+async fn a_plain_sos_text_counts_only_from_a_verified_saved_contact() {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
     let (state, emitter, _notifier) = content_pipeline_state();
     let identity = local_identity(&state);
     let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
     let src = register_source_identity(&state, &signing);
+    let wire = sos_message(&state, src, &signing, "SOS", None, now);
+    handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    assert_eq!(emitter.count(sos::CONTACT_SOS_EVENT), 0, "not a saved contact");
+    assert_eq!(message_rows(&state), 1, "the text still arrives");
+    assert!(sos::active_alerts(&state.db, &identity, now + 1.0).is_empty());
+
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let identity = local_identity(&state);
+    let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let src = register_source_identity(&state, &signing);
+    db::save_contact(&state.db, &hex::encode(src), Some("Board"), "trusted", &identity);
     let wire = sos_message(&state, src, &signing, "SOS", None, now);
     handle_decrypted_lxmf(&state, wire, content_source(0)).await;
     let events = emitter.payloads(sos::CONTACT_SOS_EVENT);

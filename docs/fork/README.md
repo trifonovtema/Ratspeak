@@ -91,7 +91,8 @@ the boards show its text and point:
 
 A Ratspeak receiver raises the alarm from the marker, or from a plain text
 that reads "SOS" (a board's preset): no point then, and a text containing
-"cancel" ends it. Only messages with a verified signature count. The
+"cancel" ends it. Only messages with a verified signature from a saved,
+unblocked contact raise one, so a stranger cannot start a false alarm. The
 alarm clears on the cancel, or after 72 hours without an SOS update.
 
 Settings keys: `sos_contacts.<identity>` (emergency contacts),

@@ -416,6 +416,14 @@ pub(crate) async fn keep_inbound_sos(
     let identity = identity_id.to_string();
     let sender = source_hash.to_string();
     db::spawn_db(db_pool, move |pool| {
+        // Only a saved, unblocked contact can raise an alarm, so a stranger
+        // cannot start a false one. A cancel always counts: it only ends one.
+        if matches!(signal, SosSignal::Raised { .. })
+            && (db::get_contact(&pool, &sender, &identity).is_none()
+                || db::is_blocked(&pool, &sender, &identity))
+        {
+            return None;
+        }
         let now = unix_now_f64();
         let change = record_signal(&pool, &identity, &sender, signal, sent_at, fix, now);
         let label = crate::contact_label_from_db(&pool, &sender, &identity);
