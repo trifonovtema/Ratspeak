@@ -1100,40 +1100,66 @@ async fn a_verified_sos_raises_one_alarm_until_it_is_cancelled() {
     }
 }
 
-// A board's preset sends the plain text "SOS": an alarm without a point.
-// A sender whose key we do not know cannot be told apart from anyone, and a
-// verified sender who is not a saved contact could start a false alarm, so
-// either one's text arrives as a message but raises no alarm.
+// Only a saved, unblocked contact's marker counts. A plain text "SOS" (a
+// board's preset) is a message from anyone. A verified sender who is not a
+// saved contact can neither raise an alarm nor leave a cancel behind, and a
+// sender whose key we do not know raises nothing either.
 #[tokio::test]
-async fn a_plain_sos_text_counts_only_from_a_verified_saved_contact() {
+async fn only_a_saved_contacts_marker_raises_or_ends_an_alarm() {
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs_f64();
-    let (state, emitter, _notifier) = content_pipeline_state();
-    let identity = local_identity(&state);
-    let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
-    let src = register_source_identity(&state, &signing);
-    let wire = sos_message(&state, src, &signing, "SOS", None, now);
-    handle_decrypted_lxmf(&state, wire, content_source(0)).await;
-    assert_eq!(emitter.count(sos::CONTACT_SOS_EVENT), 0, "not a saved contact");
-    assert_eq!(message_rows(&state), 1, "the text still arrives");
-    assert!(sos::active_alerts(&state.db, &identity, now + 1.0).is_empty());
+    let active = sos::SosMarker {
+        state: sos::SosState::Active,
+        started_at: now as i64,
+    };
+    let cancelled = sos::SosMarker {
+        state: sos::SosState::Cancelled,
+        ..active
+    };
 
-    let (state, emitter, _notifier) = content_pipeline_state();
+    // A saved contact's plain text: a message, no alarm.
+    let (state, emitter, notifier) = content_pipeline_state();
     let identity = local_identity(&state);
     let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
     let src = register_source_identity(&state, &signing);
     db::save_contact(&state.db, &hex::encode(src), Some("Board"), "trusted", &identity);
-    let wire = sos_message(&state, src, &signing, "SOS", None, now);
-    handle_decrypted_lxmf(&state, wire, content_source(0)).await;
-    let events = emitter.payloads(sos::CONTACT_SOS_EVENT);
-    assert_eq!(events.len(), 1);
-    assert_eq!(events[0]["raised"], true);
-    assert_eq!(events[0]["alert"]["marked"], false);
-    assert!(events[0]["alert"]["location"].is_null());
-    assert_eq!(sos::active_alerts(&state.db, &identity, now + 1.0).len(), 1);
+    for text in ["SOS", sos::SOS_CANCEL_TEXT] {
+        let wire = sos_message(&state, src, &signing, text, None, now);
+        handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    }
+    assert_eq!(emitter.count(sos::CONTACT_SOS_EVENT), 0);
+    assert!(notifier.0.lock().unwrap().iter().all(|n| !n.title.starts_with("SOS from")));
+    assert_eq!(message_rows(&state), 2, "the texts still arrive");
+    assert!(sos::load_alerts(&state.db, &identity).is_empty());
 
+    // A verified stranger's marker, raised or ended: nothing is kept.
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let identity = local_identity(&state);
+    let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let src = register_source_identity(&state, &signing);
+    for (marker, at) in [(active, now), (cancelled, now + 1.0)] {
+        let wire = sos_message(&state, src, &signing, "SOS", Some(marker), at);
+        handle_decrypted_lxmf(&state, wire, content_source(0)).await;
+    }
+    assert_eq!(emitter.count(sos::CONTACT_SOS_EVENT), 0, "not a saved contact");
+    assert_eq!(message_rows(&state), 2, "the texts still arrive");
+    assert!(sos::load_alerts(&state.db, &identity).is_empty(), "no cancel left behind");
+
+    // A blocked contact's marker raises nothing.
+    let (state, emitter, _notifier) = content_pipeline_state();
+    let identity = local_identity(&state);
+    let signing = rns_crypto::ed25519::Ed25519PrivateKey::generate();
+    let src = register_source_identity(&state, &signing);
+    db::save_contact(&state.db, &hex::encode(src), Some("Blocked"), "trusted", &identity);
+    db::block_contact(&state.db, &hex::encode(src), "Blocked", &identity);
+    let wire = sos_message(&state, src, &signing, "", Some(active), now);
+    handle_decrypted_lxmf(&state, wire, content_source(1)).await;
+    assert_eq!(emitter.count(sos::CONTACT_SOS_EVENT), 0);
+    assert!(sos::load_alerts(&state.db, &identity).is_empty());
+
+    // An unknown key: the message cannot be verified.
     let (state, emitter, _notifier) = content_pipeline_state();
     let stranger = rns_crypto::ed25519::Ed25519PrivateKey::generate();
-    let wire = sos_message(&state, [7u8; 16], &stranger, "SOS", None, now);
+    let wire = sos_message(&state, [7u8; 16], &stranger, "SOS", Some(active), now);
     handle_decrypted_lxmf(&state, wire, content_source(0)).await;
     assert_eq!(emitter.count(sos::CONTACT_SOS_EVENT), 0);
     assert_eq!(message_rows(&state), 1, "the text still arrives");

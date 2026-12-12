@@ -566,15 +566,6 @@ mod tests {
         assert_eq!(sos_text(None), "SOS");
         assert_eq!(sos_text(Some("<b>now</b>")), "SOS");
         assert_eq!(sos_text(Some(&"1".repeat(40))), "SOS");
-        // Whatever the page sends, the text reads as an SOS everywhere.
-        assert!(matches!(
-            sos::plain_text_sos(&sos_text(Some("14:05"))),
-            Some(sos::SosSignal::Raised { .. })
-        ));
-        assert_eq!(
-            sos::plain_text_sos(sos::SOS_CANCEL_TEXT),
-            Some(sos::SosSignal::Cancelled)
-        );
     }
 
     #[test]

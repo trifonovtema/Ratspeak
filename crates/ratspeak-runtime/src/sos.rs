@@ -15,9 +15,8 @@
 //!   `cancelled`.
 //!
 //! Sideband, MeshChat or a board see a text "SOS" with a location. Ratspeak
-//! raises an alarm from the marker, and also from a plain text that starts
-//! with the word "SOS" (see [`plain_text_sos`]), which is what a board's
-//! preset sends.
+//! raises an alarm only from the marker, and only for a saved contact: a
+//! plain text "SOS" stays a message.
 //!
 //! What is kept: this device's own SOS ([`ActiveSos`]) and the alarms
 //! received from others ([`SosAlert`]) live in the `settings` table as JSON,
@@ -50,9 +49,8 @@ pub const SOS_EXPIRY_SECS: f64 = 72.0 * 60.0 * 60.0;
 /// Longest marker data this client decodes; a real one is about 30 bytes.
 const MARKER_MAX_BYTES: usize = 1024;
 const MARKER_MAX_DEPTH: usize = 8;
-/// A plain text longer than this is a message about an SOS, not an alarm.
-const PLAIN_SOS_MAX_CHARS: usize = 200;
-/// How far ahead of our clock a sender's start time may be.
+/// How far ahead of our clock a sender's times (start, send, fix) may be
+/// before they are pulled back.
 const MAX_FUTURE_SKEW_SECS: i64 = 600;
 
 /// The state an SOS marker announces.
@@ -146,50 +144,22 @@ pub(crate) fn message_sos_marker(msg: &lxmf_core::message_api::LxMessage) -> Opt
 /// What an inbound message says about its sender's SOS.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum SosSignal {
-    /// The sender needs help. `started_at` comes from a marker; a plain
-    /// text has none.
-    Raised { started_at: Option<i64> },
+    /// The sender needs help since `started_at`, by their clock.
+    Raised { started_at: i64 },
     /// The sender is safe again.
     Cancelled,
 }
 
-/// Whether a plain text is an SOS: it starts with the word "SOS" (any case,
-/// so "SOS", "sos!" and "SOS 14:05" count, "SOSA" does not) and is short. A
-/// text that also says "cancel" ends one, as [`SOS_CANCEL_TEXT`] does.
-pub fn plain_text_sos(text: &str) -> Option<SosSignal> {
-    let text = text.trim();
-    if text.chars().count() > PLAIN_SOS_MAX_CHARS {
-        return None;
-    }
-    let head = text.get(..SOS_TEXT.len())?;
-    let rest = &text[SOS_TEXT.len()..];
-    if !head.eq_ignore_ascii_case(SOS_TEXT)
-        || rest.chars().next().is_some_and(char::is_alphanumeric)
-    {
-        return None;
-    }
-    if rest.to_lowercase().contains("cancel") {
-        Some(SosSignal::Cancelled)
-    } else {
-        Some(SosSignal::Raised { started_at: None })
-    }
-}
-
-/// The SOS a message signals: its marker, else its text.
+/// The SOS a message signals, from its marker. Text alone never counts: a
+/// plain "SOS" is a message, not an alarm.
 pub fn message_sos(msg: &lxmf_core::message_api::LxMessage) -> Option<SosSignal> {
-    match message_sos_marker(msg) {
-        Some(SosMarker {
-            state: SosState::Active,
-            started_at,
-        }) => Some(SosSignal::Raised {
-            started_at: Some(started_at),
-        }),
-        Some(SosMarker {
-            state: SosState::Cancelled,
-            ..
-        }) => Some(SosSignal::Cancelled),
-        None => plain_text_sos(&msg.content_text()),
-    }
+    let marker = message_sos_marker(msg)?;
+    Some(match marker.state {
+        SosState::Active => SosSignal::Raised {
+            started_at: marker.started_at,
+        },
+        SosState::Cancelled => SosSignal::Cancelled,
+    })
 }
 
 // ---- alarms received from contacts ----
@@ -200,10 +170,8 @@ pub struct SosAlert {
     pub dest_hash: String,
     pub state: SosState,
     /// Unix second the SOS started: the sender's start time from its marker,
-    /// never later than our clock, or when a plain-text alarm arrived.
+    /// never far ahead of our clock.
     pub started_at: i64,
-    /// Whether it came with a marker (Ratspeak), not only as text.
-    pub marked: bool,
     /// When the newest signal was sent, by the sender's clock: an older copy
     /// arriving late (from an Offline Inbox) changes nothing.
     pub sent_at: f64,
@@ -243,7 +211,9 @@ pub(crate) fn prune_expired_alerts(alerts: &mut Vec<SosAlert>, now: f64) -> bool
 
 /// Apply one verified signal from `sender`, sent at `sent_at` by its clock,
 /// to an identity's alarms. A cancelled SOS stays listed until it expires, so
-/// a late copy of an older update cannot raise it again.
+/// a late copy of an older update cannot raise it again. The sender's times
+/// are pulled back to at most [`MAX_FUTURE_SKEW_SECS`] ahead of ours, so a
+/// fast clock cannot hold off every later signal.
 pub(crate) fn apply_signal(
     alerts: &mut Vec<SosAlert>,
     sender: &str,
@@ -253,13 +223,19 @@ pub(crate) fn apply_signal(
     now: f64,
 ) -> SosChange {
     prune_expired_alerts(alerts, now);
+    let latest = now as i64 + MAX_FUTURE_SKEW_SECS;
+    let sent_at = sent_at.min(latest as f64);
+    let fix = fix.map(|fix| LocationFix {
+        fixed_at: fix.fixed_at.min(latest),
+        ..fix
+    });
     let index = alerts.iter().position(|alert| alert.dest_hash == sender);
     if let Some(i) = index
         && sent_at < alerts[i].sent_at
     {
         return SosChange::Unchanged;
     }
-    let clamp = |at: i64| at.min(now as i64 + MAX_FUTURE_SKEW_SECS);
+    let clamp = |at: i64| at.min(latest);
     match (signal, index) {
         (SosSignal::Cancelled, Some(i)) => {
             let alert = &mut alerts[i];
@@ -278,7 +254,6 @@ pub(crate) fn apply_signal(
                 dest_hash: sender.to_string(),
                 state: SosState::Cancelled,
                 started_at: now as i64,
-                marked: false,
                 sent_at,
                 updated_at: now,
                 location: None,
@@ -287,19 +262,12 @@ pub(crate) fn apply_signal(
         }
         (SosSignal::Raised { started_at }, Some(i)) => {
             let alert = &mut alerts[i];
-            // A cancelled SOS raised again, or a marked one started anew
-            // (its end did not reach us), is a new alarm.
-            let new = !alert.is_active()
-                || started_at.is_some_and(|at| alert.marked && clamp(at) > alert.started_at);
+            // A cancelled SOS raised again, or one started anew (its end
+            // did not reach us), is a new alarm.
+            let new = !alert.is_active() || clamp(started_at) > alert.started_at;
             if new {
-                alert.started_at = started_at.map_or(now as i64, clamp);
-                alert.marked = started_at.is_some();
+                alert.started_at = clamp(started_at);
                 alert.location = None;
-            } else if started_at.is_some() && !alert.marked {
-                // The marker names the real start of an alarm first seen
-                // as text.
-                alert.started_at = clamp(started_at.unwrap_or_default());
-                alert.marked = true;
             }
             alert.state = SosState::Active;
             alert.sent_at = sent_at;
@@ -321,8 +289,7 @@ pub(crate) fn apply_signal(
             let alert = SosAlert {
                 dest_hash: sender.to_string(),
                 state: SosState::Active,
-                started_at: started_at.map_or(now as i64, clamp),
-                marked: started_at.is_some(),
+                started_at: clamp(started_at),
                 sent_at,
                 updated_at: now,
                 location: fix,
@@ -396,13 +363,6 @@ pub(crate) fn alert_event(change: &SosChange, display_name: &str) -> Option<serd
     Some(serde_json::json!({ "alert": alert, "raised": raised }))
 }
 
-fn unix_now_f64() -> f64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs_f64())
-        .unwrap_or(0.0)
-}
-
 /// Keep what a verified message says about its sender's SOS. Returns the
 /// event to publish, and for a new alarm the notification to raise.
 pub(crate) async fn keep_inbound_sos(
@@ -416,15 +376,15 @@ pub(crate) async fn keep_inbound_sos(
     let identity = identity_id.to_string();
     let sender = source_hash.to_string();
     db::spawn_db(db_pool, move |pool| {
-        // Only a saved, unblocked contact can raise an alarm, so a stranger
-        // cannot start a false one. A cancel always counts: it only ends one.
-        if matches!(signal, SosSignal::Raised { .. })
-            && (db::get_contact(&pool, &sender, &identity).is_none()
-                || db::is_blocked(&pool, &sender, &identity))
+        // Only a saved, unblocked contact's SOS is kept, raised or ended: a
+        // stranger can neither start a false alarm nor grow the stored list
+        // with cancels.
+        if db::get_contact(&pool, &sender, &identity).is_none()
+            || db::is_blocked(&pool, &sender, &identity)
         {
             return None;
         }
-        let now = unix_now_f64();
+        let now = crate::local_now_ts();
         let change = record_signal(&pool, &identity, &sender, signal, sent_at, fix, now);
         let label = crate::contact_label_from_db(&pool, &sender, &identity);
         let alert = matches!(change, SosChange::Raised(_)).then(|| notification(&label, &sender));
@@ -586,7 +546,7 @@ mod tests {
         assert_eq!(
             message_sos(&msg),
             Some(SosSignal::Raised {
-                started_at: Some(1_700_000_000)
+                started_at: 1_700_000_000
             })
         );
         // The location is the one location sharing reads.
@@ -650,43 +610,19 @@ mod tests {
         assert_eq!(message_sos(&msg), None);
     }
 
+    // A board's preset, Sideband or a person typing "SOS" sends text only:
+    // that is a message, never an alarm, and so is its "cancel".
     #[test]
-    fn a_plain_text_sos_counts_without_a_marker() {
-        for text in [
-            "SOS",
-            "sos",
-            " SOS! ",
-            "SOS 14:05",
-            "SOS: at the lake",
-            "SOS\nhelp",
-        ] {
-            assert_eq!(
-                plain_text_sos(text),
-                Some(SosSignal::Raised { started_at: None }),
-                "{text:?}"
-            );
+    fn a_plain_text_sos_is_no_alarm() {
+        for text in ["SOS", "sos", "SOS 14:05", SOS_CANCEL_TEXT, "SOS cancel"] {
+            assert_eq!(message_sos(&message(text, &[], 1.0)), None, "{text:?}");
         }
-        for text in ["SOS cancelled, I'm OK", "sos - cancel"] {
-            assert_eq!(plain_text_sos(text), Some(SosSignal::Cancelled), "{text:?}");
-        }
-        for text in ["", "SO", "SOSA", "sos2", "Is this an SOS?", "help", "СОС"] {
-            assert_eq!(plain_text_sos(text), None, "{text:?}");
-        }
-        assert_eq!(plain_text_sos(&format!("SOS {}", "x".repeat(300))), None);
-        // A message's text, when it carries no marker.
-        assert_eq!(
-            message_sos(&message("SOS", &[], 1.0)),
-            Some(SosSignal::Raised { started_at: None })
-        );
-        assert_eq!(message_sos(&message("hello", &[], 1.0)), None);
     }
 
     const ALICE: &str = "0123456789abcdef0123456789abcdef";
 
     fn raised(started_at: i64) -> SosSignal {
-        SosSignal::Raised {
-            started_at: Some(started_at),
-        }
+        SosSignal::Raised { started_at }
     }
 
     #[test]
@@ -776,18 +712,40 @@ mod tests {
     }
 
     #[test]
-    fn plain_text_alarms_start_when_they_arrive_and_repeat_quietly() {
+    fn a_fast_sender_clock_is_pulled_back_to_ours() {
+        // A start, send time and fix in the sender's future are pulled back
+        // to ten minutes ahead of ours, so the next honest update still
+        // counts.
         let mut alerts = Vec::new();
-        let plain = SosSignal::Raised { started_at: None };
-        let change = apply_signal(&mut alerts, ALICE, plain, 900.0, None, 1_000.0);
-        assert!(matches!(change, SosChange::Raised(ref a) if a.started_at == 1_000 && !a.marked));
-        let change = apply_signal(&mut alerts, ALICE, plain, 1_100.0, None, 1_100.0);
-        assert!(matches!(change, SosChange::Updated(_)));
-        // A start in the sender's future is pulled back to ours.
-        let mut alerts = Vec::new();
-        let change = apply_signal(&mut alerts, ALICE, raised(99_999), 99_999.0, None, 1_000.0);
-        assert!(matches!(change, SosChange::Raised(ref a) if a.started_at == 1_600));
-        // A cancel for an alarm never seen shows nothing but is kept.
+        let change = apply_signal(
+            &mut alerts,
+            ALICE,
+            raised(99_999),
+            99_999.0,
+            Some(berlin(99_999)),
+            1_000.0,
+        );
+        let SosChange::Raised(alert) = change else {
+            panic!("{change:?}")
+        };
+        assert_eq!(alert.started_at, 1_600);
+        assert_eq!(alert.sent_at, 1_600.0);
+        assert_eq!(alert.location.unwrap().fixed_at, 1_600);
+        let change = apply_signal(
+            &mut alerts,
+            ALICE,
+            raised(1_000),
+            1_700.0,
+            Some(berlin(1_700)),
+            1_700.0,
+        );
+        assert!(
+            matches!(change, SosChange::Updated(ref a) if a.location.unwrap().fixed_at == 1_700)
+        );
+    }
+
+    #[test]
+    fn a_cancel_for_an_alarm_never_seen_is_kept_quietly() {
         let mut alerts = Vec::new();
         assert_eq!(
             apply_signal(&mut alerts, ALICE, SosSignal::Cancelled, 10.0, None, 10.0),
@@ -809,7 +767,7 @@ mod tests {
         assert_eq!(alerts.len(), 1);
         assert!(prune_expired_alerts(&mut alerts, SOS_EXPIRY_SECS));
         assert!(alerts.is_empty());
-        // Each marked update starts the 72 hours again.
+        // Each update starts the 72 hours again.
         apply_signal(&mut alerts, ALICE, raised(0), 0.0, None, 0.0);
         apply_signal(&mut alerts, ALICE, raised(0), 60_000.0, None, 60_000.0);
         assert!(!prune_expired_alerts(&mut alerts, SOS_EXPIRY_SECS + 1.0));

@@ -385,7 +385,7 @@
 
     function whereHtml(alert) {
         var fix = alert.location;
-        if (!fix) return '<p class="sos-alert-where">No location came with it.</p>';
+        if (!fix) return '<p class="sos-alert-where">No location yet: it comes with their next update.</p>';
         var row = { latitude: fix.latitude, longitude: fix.longitude };
         var away = typeof window.mapViewDistanceTo === 'function' ? window.mapViewDistanceTo(row) : '';
         var parts = [fix.latitude.toFixed(5) + ', ' + fix.longitude.toFixed(5)];
