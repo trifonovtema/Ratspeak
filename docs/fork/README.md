@@ -13,6 +13,7 @@ branch.
 - [Repositories and branches](#repositories-and-branches)
 - [What the fork adds and why](#what-the-fork-adds-and-why)
 - [How it fits together](#how-it-fits-together)
+- [Version](#version)
 - [Set up a machine](#set-up-a-machine)
 - [Mac](#mac)
 - [iPhone](#iphone)
@@ -68,6 +69,7 @@ ratspeak/
 | Setup codes | servers, the Offline Inbox and options shared as a QR code, a `ratspeak://setup` link or text, reviewed before they apply | `dashboard/static/js/setup_code.js`, `src-tauri/src/setup_deep_link.rs` |
 | Radio defaults | a new LoRa radio starts on the boards' settings: region Europe at 868.825 MHz, the "Heltec V4 boards" preset (125 kHz, SF7, CR7, 14 dBm); upstream: Americas 915 MHz, Medium Fast | `crates/ratspeak-core/src/radio.rs`, `dashboard/static/js/modals.js` |
 | Announces | auto-announce every 20 minutes by default (upstream: 1 hour), with 20 minutes in the list | `crates/ratspeak-runtime/src/lib.rs`, `dashboard/static/js/settings.js` |
+| Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -120,6 +122,49 @@ ends) and `sos_alerts.<identity>` (contacts' alarms).
   generated iOS and Android projects.
 - `api/snapshots/` - recorded public API of the crates; CI fails when the
   code and the snapshots differ (`make api`).
+
+## Version
+
+The fork's builds are versioned **upstream's version + `-tema.N`**, e.g.
+`1.1.1-tema.1`: upstream's from `VERSION`, ours from `fork/VERSION`, the
+only place our release number lives. `bash fork/version.sh` prints it;
+`make mac`, `make mac-release`, `make ios` and every `make android*` export
+it as `RATSPEAK_DISPLAY_VERSION`, which `app_display_version()`
+(`crates/ratspeak-tauri/src/commands/system.rs`) already honours.
+
+| Where | What |
+|---|---|
+| Settings > About, under "Ratspeak" | `Version 1.1.1-tema.1 · Reticulum … · LXMF …` |
+| Android, app info | versionName `1.1.1-tema.1` (versionCode stays upstream's) |
+| Release APK | `../dist/Tema-Ratspeak-1.1.1-tema.1.apk` |
+| Build output | `App: …  (version 1.1.1-tema.1)` and the like |
+
+`VERSION`, the Cargo and Tauri versions, the macOS/iOS bundle version and
+the Android versionCode stay upstream's, so syncing never conflicts on
+them. "Check for updates" compares upstream's releases with this: `1.1.1`
+is not newer than `1.1.1-tema.1`, `1.1.2` is. A plain `cargo` build or
+test without the scripts shows upstream's `1.1.1`.
+
+**A new release of ours:** raise N in `fork/VERSION` (`tema.1` ->
+`tema.2`) in its own commit, `fork: Ratspeak 1.1.1-tema.2`, whose body
+lists what changed, then build. N only grows, also when upstream's part
+changes (`1.2.0-tema.3` follows `1.1.1-tema.2`). The board firmware counts
+its own releases (`1.86-tema.N`, the firmware fork's `ratspeak/VERSION`).
+
+### Board firmware version
+
+Our board firmware answers a KISS query with its version, e.g.
+`1.86-tema.1` (`CMD_FORK_VERSION`, 0xEF; spec in the firmware fork's
+`ratspeak/README.md`). Older and upstream firmware stays silent and only
+reports `1.86` (`CMD_FW_VERSION`).
+
+A connected radio's detail (Network, the radio) shows **Board firmware
+1.86-tema.1**, or **Board firmware 1.86** for other firmware, from a
+`firmware_version` key in the interface's radio stats
+(`radio_firmware()` in `crates/ratspeak-runtime/src/state.rs`). The pinned
+`rns-interface` (rsReticulum) does not send that query or report that key
+yet: it owns the link to the board and only logs the `CMD_FW_VERSION`
+reply, so until it does the line does not appear.
 
 ## Set up a machine
 

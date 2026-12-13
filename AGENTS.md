@@ -27,7 +27,13 @@ make check                # before pushing: CI's api, test, lint, iOS clippy (lo
 make mac / make mac-run   # Mac app
 make ios                  # iPhone on the cable
 make android-install      # Android over adb
+bash fork/version.sh      # the fork's app version, e.g. 1.1.1-tema.1
 ```
+
+The fork's version is upstream's `VERSION` plus `fork/VERSION` (`tema.N`);
+the build scripts pass it to the app. Raise N for each release of ours and
+never edit `VERSION` or the Cargo/Tauri versions for it (`docs/fork/README.md`,
+Version).
 
 ## Checks
 
