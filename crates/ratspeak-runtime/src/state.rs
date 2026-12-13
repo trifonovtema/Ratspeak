@@ -3450,6 +3450,7 @@ impl AppState {
                     "last_connect_error": entry.last_connect_error,
                     "connect_failures": entry.connect_failures,
                     "battery": radio_battery(&entry.radio),
+                    "firmware": radio_firmware(&entry.radio),
                     "peers": entry.peers,
                     "clients": entry.clients,
                 })
@@ -3862,6 +3863,25 @@ fn radio_battery(
     Some(serde_json::json!({ "state": state, "percent": percent }))
 }
 
+/// The firmware version an RNode reported: our boards' own (`1.86-tema.1`),
+/// else the protocol version (`1.86`). `None` until rns-interface reports a
+/// `firmware_version` key, which needs the change docs/fork/README.md
+/// describes (Board firmware version).
+fn radio_firmware(
+    radio: &[(&'static str, rns_transport::messages::InterfaceStatValue)],
+) -> Option<String> {
+    use rns_transport::messages::InterfaceStatValue as V;
+    radio.iter().find_map(|(key, value)| match (*key, value) {
+        ("firmware_version", V::Str(version))
+            if (1..=32).contains(&version.len())
+                && version.bytes().all(|byte| byte.is_ascii_graphic()) =>
+        {
+            Some(version.clone())
+        }
+        _ => None,
+    })
+}
+
 fn cleanup_attachment_staging_dir(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -4208,6 +4228,26 @@ mod tests {
             serde_json::json!({ "state": "charging", "percent": 87 })
         );
         assert_eq!(rows[1]["battery"], serde_json::Value::Null);
+    }
+
+    #[test]
+    fn interface_stats_payload_carries_an_rnode_firmware_version_once_reported() {
+        use rns_transport::messages::InterfaceStatValue as V;
+        let state = make_state();
+        let mut ours = interface_stat(86, "Our board", true);
+        ours.radio = vec![("firmware_version", V::Str("1.86-tema.1".into()))];
+        let mut stock = interface_stat(87, "Stock board", true);
+        stock.radio = vec![("firmware_version", V::Str("1.86".into()))];
+        let mut odd = interface_stat(88, "Odd board", true);
+        odd.radio = vec![("firmware_version", V::Str("1.86 <b>".into()))];
+        let silent = interface_stat(89, "Quiet radio", true);
+
+        let payload = state.interface_stats_payload(&[ours, stock, odd, silent]);
+        let rows = &payload["interfaces"];
+        assert_eq!(rows[0]["firmware"], "1.86-tema.1");
+        assert_eq!(rows[1]["firmware"], "1.86");
+        assert_eq!(rows[2]["firmware"], serde_json::Value::Null);
+        assert_eq!(rows[3]["firmware"], serde_json::Value::Null);
     }
 
     #[tokio::test]

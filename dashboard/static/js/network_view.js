@@ -113,6 +113,7 @@
             var batt = a.section === 'lora' && status === 'up' ? radioBattery(name, live) : null;
             return {
                 batt: batt,
+                firmware: a.section === 'lora' && status === 'up' && live && typeof live.firmware === 'string' ? live.firmware : '',
                 id: name, name: display, kind: a.section, ifaceType: a.ifaceType, iface: iface, status: status,
                 tx: live ? live.txb || 0 : 0, rx: live ? live.rxb || 0 : 0,
                 peers: live && live.peers != null ? live.peers : null, clients: live && live.clients != null ? live.clients : null,
@@ -418,6 +419,8 @@
         if (c.kind === 'host' && c.status === 'up' && c.clients != null) f.push(['Connected clients', esc(String(c.clients))]);
         if (c.kind === 'lora' && radioMhz(i)) f.push(['Frequency', radioMhz(i)]);
         if (c.kind === 'lora' && radioVia(i)) f.push(['Connected by', radioVia(i)]);
+        // The board's firmware: ours says 1.86-tema.1, others just 1.86.
+        if (c.kind === 'lora' && c.firmware) f.push(['Board firmware', esc(c.firmware)]);
         if (c.kind === 'host' && i.listen_port) f.push(['Port', esc(i.listen_port)]);
         if (c.kind === 'host') { var nn = typeof _ifaceIfacNetworkName === 'function' ? _ifaceIfacNetworkName(i) : (i.network_name || ''); f.push(['Network name', nn ? esc(nn) : 'None']); }
         if (c.joined) f.push(['Added by', 'Join automatically']);

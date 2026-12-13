@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Fork versions: the app calls itself e.g. 1.1.1-tema.1 (fork/version.sh).
+// Fork versions: the app calls itself e.g. 1.1.1-tema.1 (fork/version.sh), and
+// a radio's detail names the board's firmware, e.g. 1.86-tema.1.
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -24,6 +25,14 @@ assert.equal(newer('v1.1.1', '1.1.1-tema.12'), false);
 assert.equal(newer('1.1.2', '1.1.1-tema.1'), true, 'a newer upstream release is offered');
 assert.equal(newer('1.2.0', '1.1.1-tema.3'), true);
 assert.equal(newer('1.1.0', '1.1.1-tema.1'), false);
+
+// The radio detail shows the board's firmware only while the radio is
+// connected, escaped, under a label of its own.
+const network = fs.readFileSync(path.join(root, 'dashboard/static/js/network_view.js'), 'utf8');
+assert(network.includes("firmware: a.section === 'lora' && status === 'up' && live && typeof live.firmware === 'string' ? live.firmware : ''"),
+    'the firmware comes from a connected radio\'s live stats');
+assert(network.includes("if (c.kind === 'lora' && c.firmware) f.push(['Board firmware', esc(c.firmware)]);"),
+    'the detail lists it escaped as Board firmware');
 
 // Every fork build script exports the fork's version to the app build.
 for (const script of ['mac-build.sh', 'android-build.sh', 'ios-device.sh']) {
