@@ -11,9 +11,17 @@ build and install it on every platform, and how it runs over LoRa.
 - Fork-only files: `docs/fork/`, `fork/`, `Makefile`, `AGENTS.md`,
   `CLAUDE.md`, `.claude/skills/`. Keep changes to upstream files focused so
   rebasing onto upstream stays easy.
-- The sibling repositories (`../rsReticulum`, `../rsLXMF`, `../rsLXST`,
-  `../lrgp-rs`) are upstream's, at the commits `release/dependency-set.json`
-  pins (`make deps`). Do not change them for fork work without asking.
+- The sibling repositories (`../rsLXMF`, `../rsLXST`, `../lrgp-rs`) are
+  upstream's, at the commits `release/dependency-set.json` pins (`make
+  deps`). Do not change them for fork work without asking.
+- `../rsReticulum` is our fork (`fork` remote, github.com/trifonovtema/rsReticulum)
+  on branch `ratspeak-fork`: upstream's pinned commit plus our commits
+  (the board firmware version). Commit there only on `ratspeak-fork`, in
+  rsReticulum's own commit style, with its checks (docs/fork/README.md,
+  Keeping up with upstream); then pin the new commit in
+  `release/dependency-set.json` and `RATSPEAK_RSRETICULUM_REF` in
+  `.github/workflows/ci.yml` and `build-desktop.yml` together. The main
+  checkout (`../Ratspeak`) builds against the same directory.
 - The Heltec V4 firmware is a separate fork in `../rnode-urns` with its own
   AGENTS.md.
 
@@ -33,7 +41,9 @@ bash fork/version.sh      # the fork's app version, e.g. 1.1.1-tema.1
 The fork's version is upstream's `VERSION` plus `fork/VERSION` (`tema.N`);
 the build scripts pass it to the app. Raise N for each release of ours and
 never edit `VERSION` or the Cargo/Tauri versions for it (`docs/fork/README.md`,
-Version).
+Version). When a site release ships the app, tag the released commit
+`app-1.1.1-tema.N` (annotated) and push the tag; never before it ships, and
+never move a pushed tag. The board firmware's tags are `fw-1.86-tema.N`.
 
 ## Checks
 

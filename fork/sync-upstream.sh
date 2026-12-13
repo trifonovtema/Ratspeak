@@ -12,6 +12,10 @@
 # (git rebase --continue) or drop (git rebase --abort). Afterwards run
 # make deps (upstream may pin new sibling commits) and make check. Nothing is
 # pushed.
+#
+# It also says whether our rsReticulum branch, ratspeak-fork, still sits on
+# the rsReticulum commit upstream pins; if not, rebase it (docs/fork/README.md,
+# Keeping up with upstream).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MIRROR=main
@@ -23,6 +27,13 @@ git log --oneline -50 "$MIRROR..upstream/main"
 echo
 BEHIND=$(git rev-list --count "$BRANCH..upstream/main")
 echo "$BRANCH is $BEHIND commit(s) behind upstream/main and carries $(git rev-list --count "upstream/main..$BRANCH") on top of it."
+UP_RNS=$(git show upstream/main:release/dependency-set.json | python3 -I -c \
+  'import json, sys; print(next(c["commit"] for c in json.load(sys.stdin)["components"] if c["id"] == "rsreticulum"))')
+if git -C ../rsReticulum merge-base --is-ancestor "$UP_RNS" ratspeak-fork 2>/dev/null; then
+  echo "rsReticulum: ratspeak-fork is on upstream's pin ${UP_RNS:0:9}."
+else
+  echo "rsReticulum: upstream pins ${UP_RNS:0:9}; rebase ratspeak-fork onto it (docs/fork/README.md, Keeping up with upstream)."
+fi
 if [ "${1:-}" != --apply ] || [ "$BEHIND" = 0 ]; then
   exit 0
 fi

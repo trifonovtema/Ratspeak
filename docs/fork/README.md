@@ -35,7 +35,21 @@ branch.
 - `feature/location-telemetry` is `main` plus the fork's commits.
 
 Ratspeak builds against sibling repositories that must sit next to it, at
-the commits `release/dependency-set.json` pins. The firmware fork for the
+the commits `release/dependency-set.json` pins. rsLXMF, rsLXST and lrgp-rs
+are upstream's. rsReticulum is our fork, so a radio can report its board's
+firmware (see [Board firmware version](#board-firmware-version)):
+
+| rsReticulum remote | Repository | Role |
+|---|---|---|
+| `origin` | `github.com/ratspeak/rsReticulum` | upstream |
+| `fork` | `github.com/trifonovtema/rsReticulum` | ours: branch `ratspeak-fork` = the commit upstream Ratspeak pinned plus our commits |
+
+`release/dependency-set.json` names the fork as rsReticulum's repository and
+pins a `ratspeak-fork` commit, so `make deps` fetches it from there. A fresh
+clone `make deps` makes has the fork as `origin`; add upstream with
+`git -C ../rsReticulum remote add upstream https://github.com/ratspeak/rsReticulum.git`.
+
+The firmware fork for the
 boards (`RNode_Firmware_URNS`, guide in its `ratspeak/README.md`) lives
 beside them too; `make deps` does not fetch it:
 
@@ -151,6 +165,12 @@ lists what changed, then build. N only grows, also when upstream's part
 changes (`1.2.0-tema.3` follows `1.1.1-tema.2`). The board firmware counts
 its own releases (`1.86-tema.N`, the firmware fork's `ratspeak/VERSION`).
 
+When a site release ships the app, tag the released commit
+`app-1.1.1-tema.N` (annotated: `git tag -a app-1.1.1-tema.2 -m "Ratspeak
+1.1.1-tema.2"`) and push the tag with the branch. Only for a release that
+shipped; a pushed tag is never moved. Upstream's `v1.1.1` tags are theirs:
+ours always start with `app-`. The firmware's are `fw-1.86-tema.N`.
+
 ### Board firmware version
 
 Our board firmware answers a KISS query with its version, e.g.
@@ -161,10 +181,16 @@ reports `1.86` (`CMD_FW_VERSION`).
 A connected radio's detail (Network, the radio) shows **Board firmware
 1.86-tema.1**, or **Board firmware 1.86** for other firmware, from a
 `firmware_version` key in the interface's radio stats
-(`radio_firmware()` in `crates/ratspeak-runtime/src/state.rs`). The pinned
-`rns-interface` (rsReticulum) does not send that query or report that key
-yet: it owns the link to the board and only logs the `CMD_FW_VERSION`
-reply, so until it does the line does not appear.
+(`radio_firmware()` in `crates/ratspeak-runtime/src/state.rs`). The key
+comes from `rns-interface`, which owns the link to the board, on our
+rsReticulum branch `ratspeak-fork`: its detect sequence (USB, TCP and
+Bluetooth alike) sends the 0xEF query right after `CMD_FW_VERSION`, and
+`RNodeRadioStats` keeps `1.86` from the `CMD_FW_VERSION` reply and
+replaces it with the 0xEF reply (1-32 printable ASCII bytes) when one
+comes. Each `CMD_FW_VERSION` reply starts over, so a board reflashed with
+other firmware shows `1.86` after it reconnects. Multi-radio boards
+(`RNodeMultiInterface`) report no version. Upstream rsReticulum has none of
+this: built against it, the line does not appear.
 
 ## Set up a machine
 
@@ -292,8 +318,8 @@ add --toolchain 1.85.0 thumbv7em-none-eabihf`, plus `aarch64-apple-ios-sim`
 for 1.90), Android clippy and build checks, and the Linux and Windows
 tests. GitHub runs none of CI for this fork: the workflows start only on
 `main` and `release/*`, and they check out the sibling repositories from the
-fork owner's account, which has none. Run `make msrv` before offering a
-change upstream.
+fork owner's account, which has only rsReticulum. Run `make msrv` before
+offering a change upstream.
 
 ## Keeping up with upstream
 
@@ -305,6 +331,38 @@ make deps && make check
 
 `--apply` stops at the first conflict. It compares the work branch with
 `upstream/main`, so after `git rebase --abort` it can simply run again.
+
+Our rsReticulum pin is in three lines that upstream changes whenever it
+moves its own pin: rsReticulum's `repository` and `commit` in
+`release/dependency-set.json` and `RATSPEAK_RSRETICULUM_REF` in
+`.github/workflows/ci.yml` and `build-desktop.yml`. In a conflict there,
+take upstream's side for the other repositories and keep ours for
+rsReticulum; if upstream moved rsReticulum, note its new commit and rebase
+`ratspeak-fork` onto it:
+
+```bash
+cd ../rsReticulum
+git fetch origin && git fetch fork
+git switch ratspeak-fork && git merge --ff-only fork/ratspeak-fork
+NEW=<the rsReticulum commit upstream Ratspeak pins now>   # git -C ../Ratspeak show upstream/main:release/dependency-set.json
+git tag ratspeak-fork-$(git rev-parse --short=9 HEAD)    # keeps the old pin fetchable
+git rebase "$NEW"
+# conflicts in api/snapshots or api/stability.json: take upstream's, then
+python3 tools/check-api-baseline.py --update   # needs cargo-public-api and nightly-2026-08-01
+cargo test -p rns-interface --all-features
+cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+python3 tools/check-api-baseline.py && python3 tools/check-api-compatibility.py
+```
+
+Then point Ratspeak at the new tip (`git -C ../rsReticulum rev-parse
+ratspeak-fork`): rsReticulum's `commit` in `release/dependency-set.json` and
+`RATSPEAK_RSRETICULUM_REF` in both workflows, in one commit,
+`deps: rsReticulum ratspeak-fork on upstream <short NEW>`; `make check`.
+After the review, push the branch and the tag:
+`git push --force-with-lease fork ratspeak-fork ratspeak-fork-<old short>`.
+`ratspeak-fork` holds our commits only, one per change, in upstream's
+commit style, so the rebase stays small. Changes useful upstream are worth
+offering there.
 
 Older fork builds (the APK of Dec 10 among them) stamped their data schema
 55 with the shared-location tables but without any upstream 55. Every fork
