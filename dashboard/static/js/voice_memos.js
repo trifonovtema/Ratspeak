@@ -1557,6 +1557,7 @@
         } else if (data.state === 'limit') {
             stopRecording();
             announce('Maximum voice message length reached');
+            if (window.RS && RS.voiceMemoFormat) RS.voiceMemoFormat.noteLimit(recordingMaxDuration); // This fork: say 700C's limit (voice_memo_format.js).
         } else if (data.state === 'error') {
             showToast(data.message || 'Voice message recording stopped.', 'toast-error', 4200);
             discardRecording();

@@ -15,3 +15,9 @@
 @media (prefers-reduced-motion: reduce) {
     .lxst-call-strip.is-radio-cue .lxst-call-strip-indicator { transform: none; }
 }
+
+/* The voice message format beside the record button (voice_memo_format.js): Auto, Codec2 700C or Opus. */
+.voice-memo-format { -webkit-appearance: none; appearance: none; align-self: center; flex: 0 0 auto; max-width: 112px; height: 32px; min-height: 32px; margin: 0 2px; padding: 0 10px; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-control); color: var(--text-muted); font: inherit; font-size: var(--text-xs); line-height: 30px; text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer; }
+.voice-memo-format.is-compact { color: var(--status-info-fg); border-color: var(--status-info); }
+.voice-memo-format:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.voice-memo-format[hidden] { display: none; }
