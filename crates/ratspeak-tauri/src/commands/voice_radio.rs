@@ -1,5 +1,5 @@
 //! This fork: Radio call, a call over LoRa as Codec2 700C push-to-talk, and
-//! the voice message format chosen beside the record button
+//! the voice message format chosen with a long press on the record button
 //! (`ratspeak_runtime::voice::lora`).
 
 use std::sync::Arc;
@@ -24,8 +24,9 @@ pub async fn voice_radio_call(
     crate::voice::lora::radio_call(voice_call(state, args)).await
 }
 
-/// The voice message format chosen beside the record button: `auto`, `c2`
-/// or `opus`. `voice_memo_format` gives what it picks for a contact.
+/// The voice message format chosen on the record button: `opus` (the
+/// default), `c2` or `auto`. `voice_memo_format` gives what it picks for a
+/// contact.
 #[tauri::command]
 pub async fn voice_memo_format_choice(state: State<'_, Arc<AppState>>) -> AppResult<Value> {
     let stored = db::spawn_db(state.db.clone(), |pool| {

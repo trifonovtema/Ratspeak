@@ -128,7 +128,7 @@ pub async fn voice_memo_format(
 
 fn automatic_voice_mode(state: &AppState, destination: &str) -> AppResult<u8> {
     if let Some(mode) = crate::voice::lora::memo_mode(state, destination) {
-        return Ok(mode); // This fork: the format chosen beside the record button (voice/lora.rs).
+        return Ok(mode); // This fork: the format chosen on the record button (voice/lora.rs).
     }
     state
         .lxmf

@@ -11,11 +11,11 @@
 //!   The callee follows the caller's profile, and `ptt::sync` keeps the call
 //!   there: it never adapts up to Opus. An ordinary Call stays Opus with
 //!   upstream's adaptation.
-//! - A voice message follows the format chosen beside the record button:
-//!   Auto (the default) records LXMF's compact Codec2 700C
-//!   (`voice_memo/compact.rs`, at most 15 s) when the path to the recipient
-//!   goes over a radio, and otherwise picks as upstream does; Codec2 700C
-//!   always records compact; Opus always picks as upstream does.
+//! - A voice message follows the format chosen with a long press on the
+//!   record button. Opus (the default) picks as upstream does; Codec2 700C
+//!   always records LXMF's compact Codec2 700C (`voice_memo/compact.rs`, at
+//!   most 15 s); Auto records compact when the path to the recipient goes
+//!   over a radio, and otherwise picks as upstream does.
 //! - A Codec2 call counts what it sends, receives, loses and buffers
 //!   (`lora/stats.rs`), for the call screen and the log.
 //! - Codec2 playback waits for about a second of speech before a talk spurt
@@ -56,16 +56,16 @@ pub(super) fn call_profile() -> Profile {
 pub const MEMO_FORMAT_SETTING: &str = "fork_voice_memo_format";
 const RNODE_TYPES: [&str; 3] = ["RNodeInterface", "RNodeMultiInterface", "RNodeSubInterface"];
 
-/// The voice message format chosen beside the record button.
+/// The voice message format chosen with a long press on the record button.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum MemoFormatChoice {
     /// Codec2 700C over a LoRa radio, otherwise as upstream picks.
-    #[default]
     Auto,
     /// Always LXMF's compact Codec2 700C.
     Codec2,
     /// As upstream picks: Opus, or 700C for a peer that announces it takes
     /// no compression.
+    #[default]
     Opus,
 }
 
@@ -158,7 +158,7 @@ mod tests {
         assert_eq!(Codec2.resolve(false), compact);
         assert_eq!(Codec2.resolve(true), compact);
         assert_eq!(Opus.resolve(true), None, "upstream picks, even over LoRa");
-        assert_eq!(MemoFormatChoice::default(), Auto);
+        assert_eq!(MemoFormatChoice::default(), Opus);
         for choice in [Auto, Codec2, Opus] {
             assert_eq!(MemoFormatChoice::parse(choice.key()), Some(choice));
         }
@@ -166,7 +166,7 @@ mod tests {
     }
 
     #[test]
-    fn a_voice_message_behind_a_radio_records_codec2_700c_by_default() {
+    fn a_voice_message_records_opus_by_default_and_700c_behind_a_radio_on_auto() {
         let dir = tempfile::tempdir().unwrap();
         let pool = crate::db::init_pool(dir.path()).unwrap();
         crate::db::init_schema(&pool).unwrap();
@@ -180,7 +180,9 @@ mod tests {
         let set_stats = |rows: Value| *state.last_stats.write().unwrap() = Some(stats(rows));
         // No path known yet: a device on radios alone is on LoRa.
         set_stats(json!([{ "name": "Board", "type": "RNodeInterface", "online": true }]));
-        assert_eq!(memo_format_choice(&state), MemoFormatChoice::Auto);
+        assert_eq!(memo_format_choice(&state), MemoFormatChoice::Opus);
+        assert_eq!(memo_mode(&state, &peer), None, "upstream picks by default");
+        db::set_setting(&state.db, MEMO_FORMAT_SETTING, "auto");
         assert_eq!(memo_mode(&state, &peer), Some(0x03));
         set_stats(json!([
             { "name": "Board", "type": "RNodeInterface", "online": true },
