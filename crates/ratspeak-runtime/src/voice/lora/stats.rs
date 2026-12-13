@@ -82,7 +82,15 @@ pub(in crate::voice) fn emit(state: &AppState, snapshot: Option<&TelephonyRuntim
     with_stats(active.link_id, |s| {
         update = payload(s, active.link_id, profile)
     });
-    tracing::debug!(stats = %update, "Codec2 call counters");
+    tracing::debug!(
+        link_id = %crate::short_id(&hex::encode(active.link_id)),
+        tx_frames = %update["tx_frames"],
+        rx_frames = %update["rx_frames"],
+        rx_dropped = %update["rx_dropped"],
+        gaps = %update["gaps"],
+        buffered_ms = %update["buffered_ms"],
+        "Codec2 call counters"
+    );
     state.emit_to_all("voice_call_update", update);
 }
 
