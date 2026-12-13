@@ -26,7 +26,8 @@
         issues: 'https://github.com/trifonovtema/Ratspeak/issues',
         upstream: 'https://ratspeak.org'
     });
-    var FORK_VERSION_RE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?$/;
+    // Only this fork's builds (1.1.1-tema.N): another suffix would compare wrongly.
+    var FORK_VERSION_RE = /^\d+\.\d+\.\d+-tema\.\d+$/;
 
     // The platform whose build the site lists. iPhone, iPad, Windows and Linux
     // have none: their builds come from the developer.
@@ -83,6 +84,8 @@
             var best = '';
             manifest.apps.forEach(function(app) {
                 if (!app || app.platform !== platform || typeof app.forkVersion !== 'string') return;
+                // A debug build is never offered as an update.
+                if (app.variant !== undefined && app.variant !== 'release') return;
                 var version = app.forkVersion.trim();
                 if (!FORK_VERSION_RE.test(version)) return;
                 if (!best || _settingsCompareVersions(version, best) > 0) best = version;
@@ -128,7 +131,8 @@
 
     var NOTE = '<section><div class="rs-legal-notice"><strong>Unofficial build</strong>' +
         '<p>This is an unofficial build of Ratspeak by an independent maintainer. It is not made or endorsed by Ratspeak LLC. ' +
-        'Below are the original project’s documents; for this build, contact ' + CONTACT_BUTTON + ' or see ' + SITE_NAME + '.</p></div></section>';
+        'Below are the original project’s documents; for this build, contact ' + CONTACT_BUTTON + ' or see ' + SITE_NAME + '. ' +
+        'Reports and support requests from this build go to that address, not to Ratspeak.</p></div></section>';
 
     var SUPPORT = Object.freeze({
         title: 'Support and Safety',
