@@ -14,6 +14,8 @@
 # and keystore.properties safe: updates must be signed with the same key,
 # or people have to delete the app and its data to install a new version.
 # The finished release APK is copied to ../dist/ (DIST=...) under a readable name.
+# The app (Settings > About) and Android (versionName) show the fork's
+# version, e.g. 1.1.1-tema.1 (fork/version.sh); versionCode stays upstream's.
 #
 # Optional: APP_ID=..., APP_NAME=..., TARGET=aarch64 (or x86_64 for an Intel emulator)
 set -euo pipefail
@@ -27,6 +29,8 @@ TARGET=${TARGET:-aarch64}
 RELEASE=${RELEASE:-0}
 KEYS=${KEYS:-$REPO/../keys}
 DIST=${DIST:-$REPO/../dist}
+RATSPEAK_DISPLAY_VERSION=$(bash "$REPO/fork/version.sh")
+export RATSPEAK_DISPLAY_VERSION
 if [ "$RELEASE" = 1 ] && [ ! -f "$KEYS/keystore.properties" ]; then
   echo "No release key found in $KEYS (tema-ratspeak-release.jks + keystore.properties)." >&2
   exit 1
@@ -84,16 +88,15 @@ if [ "$RELEASE" = 1 ]; then
   cp "$KEYS/keystore.properties" gen/android/keystore.properties
   cargo tauri android build --target "$TARGET" --apk -- --locked
   APK=gen/android/app/build/outputs/apk/universal/release/app-universal-release.apk
-  VERSION=$(sed -n 's/^tauri.android.versionName=//p' gen/android/app/tauri.properties)
   mkdir -p "$DIST"
-  OUT="$DIST/$(echo "$APP_NAME" | tr ' ' '-')-${VERSION:-dev}.apk"
+  OUT="$DIST/$(echo "$APP_NAME" | tr ' ' '-')-$RATSPEAK_DISPLAY_VERSION.apk"
   cp "$APK" "$OUT"
   APK=$OUT
 else
   cargo tauri android build --debug --target "$TARGET" --apk -- --locked
   APK=$APP_DIR/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 fi
-echo "APK: $APK  ($APP_NAME, $APP_ID)"
+echo "APK: $APK  ($APP_NAME, $APP_ID, version $RATSPEAK_DISPLAY_VERSION)"
 if [ "${INSTALL:-0}" = 1 ]; then
   adb install -r "$APK"
   adb shell am start -n "$APP_ID/org.ratspeak.android.MainActivity" >/dev/null

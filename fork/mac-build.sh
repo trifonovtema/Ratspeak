@@ -9,6 +9,8 @@
 #   make mac-run                         its own data
 #   make mac-run-test                    a second copy on the test profile ../dev-data
 #
+# The app shows the fork's version, e.g. 1.1.1-tema.1 (fork/version.sh).
+#
 # Optional: APP_ID=..., APP_NAME=...
 set -euo pipefail
 
@@ -23,10 +25,12 @@ APP_DIR=$REPO/src-tauri
 # Apple bundle ids allow letters, digits, - and . only.
 APP_ID=${APP_ID:-dev.$(id -un | tr -c 'A-Za-z0-9\n' -).ratspeak}
 APP_NAME=${APP_NAME:-Tema Ratspeak}
+RATSPEAK_DISPLAY_VERSION=$(bash "$REPO/fork/version.sh")
+export RATSPEAK_DISPLAY_VERSION
 
 cd "$APP_DIR"
 bash ../dashboard/build-css.sh
 unset TAURI_CONFIG TAURI_DEV_HOST
 CONFIG=$(python3 -I -c 'import json,sys; print(json.dumps({"identifier": sys.argv[1], "productName": sys.argv[2]}))' "$APP_ID" "$APP_NAME")
 cargo tauri build ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --bundles app --config "$CONFIG" -- --locked
-echo "App: $APP_DIR/target/$PROFILE/bundle/macos/$APP_NAME.app"
+echo "App: $APP_DIR/target/$PROFILE/bundle/macos/$APP_NAME.app  (version $RATSPEAK_DISPLAY_VERSION)"

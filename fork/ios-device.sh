@@ -7,6 +7,9 @@
 #
 #   make ios  (or: bash fork/ios-device.sh)
 #
+# The app shows the fork's version in Settings > About, e.g. 1.1.1-tema.1
+# (fork/version.sh); the bundle's own version stays upstream's.
+#
 # Optional: TEAM=XXXXXXXXXX (Apple team ID), BUNDLE_ID=..., APP_NAME=..., NO_LAUNCH=1,
 # KEEP_MULTICAST=1
 # (only with a paid team that Apple approved for the multicast entitlement).
@@ -18,6 +21,8 @@ APP_DIR=$REPO/src-tauri
 BUNDLE_ID=${BUNDLE_ID:-dev.$(id -un | tr -c 'A-Za-z0-9\n' -).ratspeak}
 APP_NAME=${APP_NAME:-Tema Ratspeak}
 TEAM=${TEAM:-}
+RATSPEAK_DISPLAY_VERSION=$(bash "$REPO/fork/version.sh")
+export RATSPEAK_DISPLAY_VERSION
 
 if [ -z "$TEAM" ]; then
   TEAM=$({ defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier; defaults read com.apple.dt.Xcode IDEProvisioningTeams; } 2>/dev/null \
@@ -55,7 +60,7 @@ if [ -z "$DEVICE" ]; then
   echo "No iPhone found. Connect it by cable, unlock it and tap Trust." >&2
   exit 1
 fi
-echo "Team: $TEAM  Bundle id: $BUNDLE_ID  Name: $APP_NAME  iPhone: $DEVICE"
+echo "Team: $TEAM  Bundle id: $BUNDLE_ID  Name: $APP_NAME  Version: $RATSPEAK_DISPLAY_VERSION  iPhone: $DEVICE"
 if xcrun devicectl device info details --device "$UDID" 2>&1 | grep -q "Developer Mode is turned off"; then
   echo "Turn on Developer Mode on the iPhone: Settings > Privacy & Security > Developer Mode." >&2
   exit 1
