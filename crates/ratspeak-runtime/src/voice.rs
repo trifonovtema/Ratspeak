@@ -1364,7 +1364,7 @@ async fn reconcile_audio_session(
             "voice_call_update",
             json!({
                 "type": "error",
-                "message": "This voice codec is unavailable; native Codec2 1600/3200 and Opus are supported",
+                "message": "This voice codec is unavailable; native Codec2 700C/1600/3200 and Opus are supported",
             }),
         );
         let _ = control_tx
