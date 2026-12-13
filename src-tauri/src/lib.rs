@@ -1748,6 +1748,11 @@ pub fn run() {
         // Android uses generation-scoped native Activity callbacks, including
         // resume before its replacement WebView exists. Tao's window fanout
         // drops that edge when no window is present.
+        //
+        // Tao reports Suspended when the scene resigns active (Control Center,
+        // a system alert, the app switcher) but Resumed only after a real trip
+        // to the background. Coming back from an inactive scene fires only
+        // Focused(true), so that is a resume too; a repeat is a no-op.
         #[cfg(target_os = "ios")]
         match event {
             tauri::RunEvent::WindowEvent {
@@ -1755,7 +1760,7 @@ pub fn run() {
                 ..
             } => mobile_native::submit_lifecycle(false),
             tauri::RunEvent::WindowEvent {
-                event: tauri::WindowEvent::Resumed,
+                event: tauri::WindowEvent::Resumed | tauri::WindowEvent::Focused(true),
                 ..
             } => mobile_native::submit_lifecycle(true),
             _ => {}
