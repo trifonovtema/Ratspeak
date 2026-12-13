@@ -55,6 +55,8 @@ var started = [];
 var talk = [];
 var haptics = [];
 var timers = [];
+var windowListeners = {};
+var body = element('body');
 var context = {
     Date: Date,
     setTimeout: function(fn, ms) { timers.push({ fn: fn, ms: ms }); return timers.length; },
@@ -78,8 +80,12 @@ var context = {
             return el;
         },
         getElementById: function(id) { return byId[id] || null; },
-        addEventListener: function(name, fn) { (context.docListeners[name] = context.docListeners[name] || []).push(fn); }
+        addEventListener: function(name, fn) { (context.docListeners[name] = context.docListeners[name] || []).push(fn); },
+        body: body,
+        documentElement: element('html'),
+        hidden: false
     },
+    addEventListener: function(name, fn) { (windowListeners[name] = windowListeners[name] || []).push(fn); },
     docListeners: {},
     RS: {}
 };
@@ -234,9 +240,20 @@ function strip() {
     key('keydown', { repeat: true });
     key('keyup');
     assert.strictEqual(talk.join(','), 'start,stop');
-    key('keydown', { target: { tagName: 'TEXTAREA' } });
-    key('keyup', { target: { tagName: 'TEXTAREA' } });
+    function focused(selectorMatch) {
+        return { tagName: 'DIV', closest: function(sel) { return selectorMatch && sel.indexOf(selectorMatch) !== -1 ? {} : null; } };
+    }
+    key('keydown', { target: focused('textarea') });
+    key('keyup', { target: focused('textarea') });
     assert.strictEqual(talk.join(','), 'start,stop', 'typing a space is typing');
+    assert(!key('keydown', { target: focused('button') }).prevented, 'a focused Hang up keeps Space');
+    assert(!key('keydown', { target: focused('[role="button"]') }).prevented, 'so does a role=button');
+    assert(!key('keydown', { target: focused('summary') }).prevented, 'and a summary');
+    assert(!key('keydown', { target: focused('a[href]') }).prevented, 'and a link');
+    assert(key('keydown', { target: body }).prevented, 'the page itself talks');
+    windowListeners.blur.forEach(function(fn) { fn(); });
+    assert(key('keydown', { target: body }).prevented && talk.join(',') === 'start,stop,start,start', 'a lost keyup is forgotten on blur');
+    key('keyup', { target: body });
     context.lxstVoiceState.active = { link_id: link, status: 'established', profile: 'quality_high', push_to_talk: false };
     assert(!key('keydown').prevented, 'an Opus call leaves Space alone');
 

@@ -283,17 +283,24 @@
         }
     }
 
-    function _editable(target) {
-        if (!target) return false;
-        var tag = String(target.tagName || '').toLowerCase();
-        return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target.isContentEditable;
+    // Space keeps its own job on anything that takes it: typing, and
+    // activating a focused button, link or control (the talk button
+    // handles Space itself).
+    var SPACE_OWNERS = 'input, textarea, select, button, a[href], summary, label, [contenteditable], ' +
+        '[role="button"], [role="link"], [role="menuitem"], [role="tab"], [role="checkbox"], ' +
+        '[role="switch"], [role="radio"], [role="option"], [role="textbox"], [role="slider"]';
+
+    function _spaceOwned(target) {
+        if (!target || target === document || target === document.body || target === document.documentElement) return false;
+        if (target.isContentEditable) return true;
+        return !!(target.closest && target.closest(SPACE_OWNERS));
     }
 
-    // Space is the talk button on a keyboard, unless typing somewhere.
+    // Space is the talk button on a keyboard, when nothing focused uses it.
     function _spaceTalks(e) {
         if (e.key !== ' ' && e.code !== 'Space') return false;
         if (e.ctrlKey || e.metaKey || e.altKey) return false;
-        if (_editable(e.target) || (e.target && e.target.closest && e.target.closest('.lxst-call-ptt'))) return false;
+        if (_spaceOwned(e.target)) return false;
         return _pttCall(_active());
     }
 
@@ -312,10 +319,16 @@
         if (typeof _voiceStopTalk === 'function') _voiceStopTalk();
     }
 
+    // A Space released elsewhere (another window, a hidden page) never
+    // reaches keyup: forget it. lxmf.js stops the talking itself.
+    function _releaseSpace() { _spaceHeld = false; }
+
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
         document.addEventListener('keydown', onKeyDown);
         document.addEventListener('keyup', onKeyUp);
+        document.addEventListener('visibilitychange', function() { if (document.hidden) _releaseSpace(); });
     }
+    if (typeof window.addEventListener === 'function') window.addEventListener('blur', _releaseSpace);
 
     window.RS.voiceRadio = {
         isRadio: isRadio,
