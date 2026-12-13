@@ -4,6 +4,8 @@ fn main() {
     println!("cargo::rerun-if-changed=../../dashboard/static/");
     println!("cargo::rerun-if-changed=../../dashboard/index.html");
     println!("cargo::rerun-if-changed=../../VERSION");
+    // This fork: its own number, read by fork_display_version().
+    println!("cargo::rerun-if-changed=../../fork/VERSION");
     println!("cargo::rerun-if-env-changed=RATSPEAK_DISPLAY_VERSION");
     println!("cargo::rerun-if-env-changed=GITHUB_REF_NAME");
 
@@ -34,6 +36,8 @@ fn display_version() -> Option<String> {
     std::env::var("RATSPEAK_DISPLAY_VERSION")
         .ok()
         .or_else(|| std::env::var("GITHUB_REF_NAME").ok())
+        // This fork: see fork_display_version().
+        .or_else(fork_display_version)
         .or_else(|| {
             std::fs::read_to_string(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../VERSION"),
@@ -41,6 +45,19 @@ fn display_version() -> Option<String> {
             .ok()
         })
         .and_then(|value| normalize_display_version(&value))
+}
+
+// This fork: VERSION plus fork/VERSION, e.g. 1.1.1-tema.2, as
+// fork/version.sh prints it. The build scripts also export it as
+// RATSPEAK_DISPLAY_VERSION, but the Tauri CLI passes on only TAURI_*,
+// CARGO_*, RUST_* and a few other variables to the Rust build it starts
+// from Xcode and Gradle, so iPhone and Android apps showed plain 1.1.1.
+fn fork_display_version() -> Option<String> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let base = std::fs::read_to_string(root.join("VERSION")).ok()?;
+    let fork = std::fs::read_to_string(root.join("fork/VERSION")).ok()?;
+    let (base, fork) = (base.trim(), fork.trim());
+    (!base.is_empty() && !fork.is_empty()).then(|| format!("{base}-{fork}"))
 }
 
 fn normalize_display_version(value: &str) -> Option<String> {
