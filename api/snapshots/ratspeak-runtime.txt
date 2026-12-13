@@ -2478,6 +2478,7 @@ pub ratspeak_runtime::sos::ShareTerms::precision: alloc::string::String
 pub struct ratspeak_runtime::sos::SosAlert
 pub ratspeak_runtime::sos::SosAlert::dest_hash: alloc::string::String
 pub ratspeak_runtime::sos::SosAlert::location: core::option::Option<ratspeak_runtime::location::LocationFix>
+pub ratspeak_runtime::sos::SosAlert::marker_started_at: i64
 pub ratspeak_runtime::sos::SosAlert::sent_at: f64
 pub ratspeak_runtime::sos::SosAlert::started_at: i64
 pub ratspeak_runtime::sos::SosAlert::state: ratspeak_runtime::sos::SosState

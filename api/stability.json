@@ -42,8 +42,8 @@
       "tier": "application-internal",
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/ratspeak-runtime.txt",
-      "itemCount": 3103,
-      "sha256": "cc7bff96c60eda7ca843029d9ace2f36f752aa87e1bfe813df35e07c8863adf4"
+      "itemCount": 3104,
+      "sha256": "0bfe7840c93ea78c648b2a4c02742f4a38eb58f160a72f8cb8dc5db105ac6171"
     },
     {
       "name": "ratspeak-tauri",
