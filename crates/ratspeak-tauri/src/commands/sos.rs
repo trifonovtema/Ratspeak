@@ -554,11 +554,14 @@ pub(crate) async fn refuse_share_change(
 
 /// Turning the Map page off ended every share; the SOS takes its contacts'
 /// back at once, and has nothing left to give back when it ends. Returns
-/// the identity whose shares were taken back.
+/// the identity whose shares were taken back if it is the active one: only
+/// its own shares are shown, and another identity's SOS goes on sharing
+/// when it is active again. An SOS of an identity that is gone is cleared.
 pub(crate) async fn keep_sharing_after_map_off(state: &AppState) -> Option<String> {
     let now = unix_now();
+    let active_id = active_identity_id(state);
     db::spawn_db(state.db.clone(), move |p| {
-        let mut active = sos::load_active_sos(&p)?;
+        let mut active = sos::load_live_active_sos(&p)?;
         for terms in active.restore.values_mut() {
             *terms = None;
         }
@@ -571,7 +574,7 @@ pub(crate) async fn keep_sharing_after_map_off(state: &AppState) -> Option<Strin
                 "could not keep SOS shares with the Map off"
             );
         }
-        Some(active.identity_id)
+        (active.identity_id == active_id).then_some(active.identity_id)
     })
     .await
     .ok()
@@ -904,5 +907,41 @@ mod tests {
         assert_eq!(ended["sent"], 1);
         assert_eq!(queued_to(&state, &alice).len(), 1);
         assert_eq!(sos::load_active_sos(&state.db), None);
+    }
+
+    // The Map off with another identity active: the SOS keeps its own
+    // shares for when its identity is back, and none is shown to this one.
+    // The SOS of an identity that is gone is cleared, and shares nothing.
+    #[tokio::test]
+    async fn the_map_off_keeps_an_sos_only_for_its_own_identity() {
+        let (_dir, state, alice) = command_state();
+        begin_sos_command(&state, None, None).await.unwrap();
+        db::save_identity(&state.db, "other", "other", "Other", "Other");
+        db::set_active_identity(&state.db, "other").unwrap();
+        db::locations::set_map_enabled(&state.db, false).unwrap();
+        assert_eq!(keep_sharing_after_map_off(&state).await, None);
+        let mine = db::locations::location_shares(&state.db, ME, unix_now()).unwrap();
+        assert_eq!(mine.len(), 1);
+        assert_eq!(mine[0].dest_hash, alice);
+        assert!(
+            db::locations::location_shares(&state.db, "other", unix_now())
+                .unwrap()
+                .is_empty()
+        );
+
+        db::set_active_identity(&state.db, ME).unwrap();
+        db::locations::set_map_enabled(&state.db, false).unwrap();
+        assert_eq!(keep_sharing_after_map_off(&state).await, Some(ME.into()));
+
+        db::set_active_identity(&state.db, "other").unwrap();
+        db::delete_identity(&state.db, ME, true).unwrap();
+        db::locations::set_map_enabled(&state.db, false).unwrap();
+        assert_eq!(keep_sharing_after_map_off(&state).await, None);
+        assert_eq!(sos::load_active_sos(&state.db), None);
+        assert!(
+            db::locations::location_shares(&state.db, ME, unix_now())
+                .unwrap()
+                .is_empty()
+        );
     }
 }
