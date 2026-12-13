@@ -20,7 +20,7 @@
 
 /* The voice message format on the record button (voice_memo_format.js): a badge for Codec2 700C or Auto; a long press opens the menu. */
 #voice-memo-record-btn { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-.voice-memo-format-badge { position: absolute; top: 2px; right: 0; min-width: 14px; padding: 0 3px; border-radius: 999px; background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 1.5px var(--input-bg); font-size: 9px; font-weight: 600; line-height: 13px; letter-spacing: .02em; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+.voice-memo-format-badge { position: absolute; bottom: -2px; left: 50%; transform: translateX(-50%); min-width: 14px; padding: 0 3px; border-radius: 999px; background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 1.5px var(--input-bg); font-size: 9px; font-weight: 600; line-height: 12px; letter-spacing: .02em; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
 .voice-memo-format-badge[hidden] { display: none; }
 
 /* The diagnostics line of a Codec2 call (voice_radio.js diagText). */
