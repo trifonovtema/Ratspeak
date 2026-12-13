@@ -95,7 +95,14 @@ start a false alarm nor leave a cancel behind. A plain text "SOS" (a
 board's preset, Sideband) arrives as a message, never as an alarm. The
 alarm clears on the cancelled marker, or after 72 hours without an SOS
 update. Sender times (start, send, fix) more than 10 minutes ahead of the
-receiver's clock are pulled back.
+receiver's clock are pulled back for showing; one SOS is told from the next
+by the sender's own `started_at`, so a fast clock raises no new alarm with
+each update.
+
+"I'm safe" needs messaging running: without it the SOS stays on and the
+app says why, so the cancel is never lost. An alarm that reached no one is
+said so; each update carries the marker, so the first update that goes out
+raises the alarm anyway.
 
 Settings keys: `sos_contacts.<identity>` (emergency contacts),
 `sos_active` (our SOS, with the shares it took over, given back when it
