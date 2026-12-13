@@ -2943,6 +2943,18 @@ pub fn ratspeak_runtime::vault::unprotect_identity(&std::path::Path, &str) -> co
 pub fn ratspeak_runtime::vault::validate_passcode(&str) -> core::result::Result<(), ratspeak_runtime::vault::VaultError>
 pub fn ratspeak_runtime::vault::write_vault(&std::path::Path, &ratspeak_runtime::vault::EncryptedVault) -> core::result::Result<(), ratspeak_runtime::vault::VaultError>
 pub mod ratspeak_runtime::voice
+pub mod ratspeak_runtime::voice::lora
+pub enum ratspeak_runtime::voice::lora::MemoFormatChoice
+pub ratspeak_runtime::voice::lora::MemoFormatChoice::Auto
+pub ratspeak_runtime::voice::lora::MemoFormatChoice::Codec2
+pub ratspeak_runtime::voice::lora::MemoFormatChoice::Opus
+impl ratspeak_runtime::voice::lora::MemoFormatChoice
+pub fn ratspeak_runtime::voice::lora::MemoFormatChoice::key(self) -> &'static str
+pub fn ratspeak_runtime::voice::lora::MemoFormatChoice::parse(&str) -> core::option::Option<Self>
+pub fn ratspeak_runtime::voice::lora::MemoFormatChoice::resolve(self, bool) -> core::option::Option<u8>
+pub const ratspeak_runtime::voice::lora::MEMO_FORMAT_SETTING: &str
+pub fn ratspeak_runtime::voice::lora::memo_mode(&ratspeak_runtime::state::AppState, &str) -> core::option::Option<u8>
+pub async fn ratspeak_runtime::voice::lora::radio_call<F: core::future::future::Future>(F) -> <F as core::future::future::Future>::Output
 pub struct ratspeak_runtime::voice::LxstVoiceServiceHandle
 impl core::ops::drop::Drop for ratspeak_runtime::voice::LxstVoiceServiceHandle
 pub fn ratspeak_runtime::voice::LxstVoiceServiceHandle::drop(&mut self)
