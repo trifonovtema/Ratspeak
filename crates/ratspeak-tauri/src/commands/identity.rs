@@ -1455,8 +1455,17 @@ pub async fn api_delete_identity(
         Arc::clone(&identity_lifecycle),
         move |p| {
             db::delete_identity(&p, &hash_for_db, cascade)?;
-            // Its SOS ends with it, so it cannot block a later one.
-            ratspeak_runtime::sos::forget_identity(&p, &hash_for_db, cascade)
+            // Its SOS ends with it, so it cannot block a later one. Best
+            // effort: the rest of the deletion goes on, and an SOS left
+            // behind is cleared when it is next read.
+            if let Err(error) = ratspeak_runtime::sos::forget_identity(&p, &hash_for_db, cascade) {
+                tracing::warn!(
+                    reason = "sos_forget_failed",
+                    %error,
+                    "could not clear a deleted identity's SOS"
+                );
+            }
+            Ok::<(), String>(())
         },
     )
     .await
