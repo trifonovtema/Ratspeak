@@ -16,6 +16,8 @@
 //!   (`voice_memo/compact.rs`, at most 15 s) when the path to the recipient
 //!   goes over a radio, and otherwise picks as upstream does; Codec2 700C
 //!   always records compact; Opus always picks as upstream does.
+//! - A Codec2 call counts what it sends, receives, loses and buffers
+//!   (`lora/stats.rs`), for the call screen and the log.
 //! - Codec2 playback waits for about a second of speech before a talk spurt
 //!   plays (`playout.rs`), so late LoRa packets do not cut it up.
 
@@ -23,8 +25,10 @@ use super::*;
 use crate::activity::producer::InterfaceClass;
 
 mod playout;
+mod stats;
 
 pub(super) use playout::rebuffered;
+pub(super) use stats::{emit as emit_stats, finish as finish_stats, record_received, record_sent};
 
 /// Codec2 700C, 400 ms per packet: the profile of a Radio call.
 const RADIO_PROFILE: Profile = Profile::BandwidthUltraLow;

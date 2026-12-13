@@ -194,16 +194,31 @@ function strip() {
     assert.strictEqual(haptics.length, 1, 'a cue when the peer starts');
     assert(timers.some(function(t) { return t.ms === 1620; }), 'redrawn when their turn ends');
 
+    // The diagnostics line follows radio_stats for this call only.
+    var main = element('div');
+    main.appendChild(p.meta);
+    p.surface.appendChild(main);
+    radio.noteUpdate({ type: 'radio_stats', link_id: link, tx_frames: 12, tx_packets: 12, rx_frames: 30, rx_dropped: 1, gaps: 2, buffered_ms: 800, prebuffer_ms: 1000 });
+    radio.decorate(p.surface, controls, call);
+    var diag = main.querySelector('.lxst-radio-diag');
+    assert.strictEqual(diag.textContent, 'Tx 12 · Rx 30 · Drop 1 · Gaps 2 · Buf 0.8/1.0 s');
+    assert(!diag.hidden);
+    radio.decorate(p.surface, controls, { link_id: '44'.repeat(16), status: 'established', profile: 'bandwidth_ultra_low', push_to_talk: true });
+    assert(diag.hidden, 'another call\'s counters');
+    radio.decorate(p.surface, controls, call);
+
     // Our press counts down its 10 seconds.
     radio.noteUpdate({ type: 'terminated', link_id: 'ff'.repeat(16) });
     assert(!radio.receiving());
+    radio.decorate(p.surface, controls, call);
+    assert(diag.hidden, 'counters end with the call');
     ptt.disabled = false;
     context._voiceTalkHeld = { link: link, born: Date.now() - 3200 };
     radio.decorate(p.surface, controls, call);
     assert.strictEqual(ptt.textContent, 'Talking · 7 s left');
     assert(p.surface.classList.contains('is-transmitting') && !p.surface.classList.contains('is-receiving'));
     assert(timers.some(function(t) { return t.repeat && t.ms === 250; }), 'the countdown ticks');
-    assert.strictEqual(haptics.length, 2, 'a cue when ours starts');
+    assert.strictEqual(haptics.length, 3, 'a cue when theirs ends and when ours starts');
     assert.strictEqual(radio.talkSecondsLeft({ born: 1000 }, 11500), 0);
     assert.strictEqual(radio.talkSecondsLeft(null), null);
     context._voiceTalkHeld = null;

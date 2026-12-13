@@ -923,6 +923,7 @@ async fn drive_voice_events(
                 continue;
             }
             _ = audio_recovery_tick.tick() => {
+                lora::emit_stats(&state, latest_snapshot.as_ref()); // This fork: Codec2 call counters.
                 if let Some(snapshot) = latest_snapshot.as_ref() {
                     reconcile_audio_session(
                         &state,
@@ -1093,6 +1094,7 @@ async fn drive_voice_events(
                 if suppressed_call_links.remove(&link_id) {
                     continue;
                 }
+                lora::finish_stats(link_id); // This fork: Codec2 call counters.
                 release_call_audio(&state);
                 stop_audio_session(audio_session.take(), &control_tx).await;
                 audio_failure = None;
@@ -1196,6 +1198,7 @@ async fn drive_voice_events(
                 dropped,
             } => {
                 profile_adaptation.record_receive(link_id, dropped);
+                lora::record_received(link_id, frames, dropped); // This fork: Codec2 call counters.
                 if let Some(snapshot) = latest_snapshot.as_ref() {
                     maybe_adapt_voice_profile(
                         &state,
@@ -1232,7 +1235,12 @@ async fn drive_voice_events(
                     },
                 );
             }
-            TelephonyServiceEvent::MediaSent { .. } => {
+            TelephonyServiceEvent::MediaSent {
+                link_id,
+                frames,
+                packets,
+            } => {
+                lora::record_sent(link_id, frames, packets); // This fork: Codec2 call counters.
                 if let Some(snapshot) = latest_snapshot.as_ref() {
                     maybe_adapt_voice_profile(
                         &state,

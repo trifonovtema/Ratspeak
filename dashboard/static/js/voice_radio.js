@@ -9,6 +9,9 @@
 // keyboard, and talking or hearing starting and stopping is marked on the
 // strip (and by a haptic, when haptics are on).
 //
+// An established Codec2 call shows a diagnostics line in its strip,
+// refreshed every 1.5 s by `radio_stats` updates (voice/lora/stats.rs).
+//
 // lxmf.js calls RS.voiceRadio at lines marked "This fork": noteUpdate() with
 // every voice_call_update, decorate() for each call strip, decorateIncoming()
 // for the incoming-call sheet, syncCallButton() for the chat header's Call,
@@ -43,6 +46,8 @@
     var _wasTalking = false;
     var _talkTimer = null;
     var _spaceHeld = false;
+    // The latest counters of the Codec2 call (voice/lora/stats.rs).
+    var _stats = null;
 
     function _esc(v) {
         return String(v).replace(/[&<>"']/g, function(c) {
@@ -146,6 +151,22 @@
         return { talking: talking, hearing: hearing };
     }
 
+    // The diagnostics line: frames sent and received, those the speaker had
+    // no room for, mid-speech gaps, and the speech buffered now.
+    function diagText(stats) {
+        if (!stats) return '';
+        var seconds = function(ms) { return (Math.max(0, Number(ms) || 0) / 1000).toFixed(1); };
+        return 'Tx ' + (stats.tx_frames || 0) +
+            ' · Rx ' + (stats.rx_frames || 0) +
+            ' · Drop ' + (stats.rx_dropped || 0) +
+            ' · Gaps ' + (stats.gaps || 0) +
+            ' · Buf ' + seconds(stats.buffered_ms) + '/' + seconds(stats.prebuffer_ms) + ' s';
+    }
+
+    var DIAG_TITLE = 'Tx, Rx: Codec2 frames sent and received (each up to 400 ms of speech). ' +
+        'Drop: received frames the speaker had no room for. Gaps: times playback ran dry while the peer was talking. ' +
+        'Buf: speech buffered now, of what a talk spurt waits for.';
+
     function _child(parent, className, tag) {
         var el = parent.querySelector('.' + className);
         if (el) return el;
@@ -221,6 +242,12 @@
         codec.textContent = label;
         codec.hidden = !label;
         surface.classList.toggle('is-radio', !!label);
+        var main = meta.parentNode || meta;
+        var diag = _child(main, 'lxst-radio-diag');
+        var stats = _stats && call && _stats.link_id === call.link_id && label ? _stats : null;
+        diag.textContent = diagText(stats);
+        diag.title = DIAG_TITLE;
+        diag.hidden = !stats;
         var state = _decoratePtt(surface, controls, call);
         var was = surface._voiceRadioWas || { talking: false, hearing: false };
         if (state.talking !== was.talking || state.hearing !== was.hearing) _flash(surface);
@@ -247,7 +274,9 @@
     function noteUpdate(data) {
         if (!data || typeof data !== 'object') return;
         if (data.type === 'speaker_frames') _noteReceived(data);
+        if (data.type === 'radio_stats') _stats = data;
         if (data.type === 'terminated' || data.type === 'outgoing_failed') {
+            _stats = null;
             _radioDial = null;
             _rxLink = null;
             _rxUntil = 0;
@@ -300,6 +329,7 @@
         decorateIncoming: decorateIncoming,
         noteUpdate: noteUpdate,
         receiving: receiving,
+        diagText: diagText,
         talkSecondsLeft: talkSecondsLeft,
         onKeyDown: onKeyDown,
         onKeyUp: onKeyUp

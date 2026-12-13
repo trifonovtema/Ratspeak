@@ -12,11 +12,14 @@
 //! of speech has arrived, or that long after its first packet (a short
 //! spurt), and each later packet goes to the speaker just before the one
 //! playing ends. If the buffer runs dry mid-spurt, it fills again first.
+//! A packet that arrives soon after the buffer ran dry counts as a gap: the
+//! peer was still talking but the radio fell behind (`radio_stats`).
 //! Opus calls pass through untouched. The buffer sits in front of the speaker
 //! on every platform: CPAL on macOS, iOS, Windows and Linux, the AudioTrack on
 //! Android.
 
 use super::*;
+use std::sync::atomic::AtomicU64;
 
 /// How much Codec2 speech is held before a talk spurt plays: 2.5 packets of
 /// 700C. One packet takes about 281 ms on air plus the CSMA wait, so a
@@ -27,6 +30,26 @@ pub(super) const CODEC2_PLAYOUT_PREBUFFER_MS: u64 = 1_000;
 /// A packet goes to the speaker this long before the one playing ends, so the
 /// speaker never waits on this task's timer.
 const HANDOFF_LEAD: Duration = Duration::from_millis(100);
+/// A packet this soon after the buffer ran dry belongs to the same talk
+/// spurt: the speaker went quiet mid-sentence.
+const SPURT_BREAK: Duration = Duration::from_millis(1_500);
+
+/// The playout of the current call, for its diagnostics (`stats.rs`).
+static GAPS: AtomicU64 = AtomicU64::new(0);
+static BUFFERED_MS: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn gaps() -> u64 {
+    GAPS.load(Ordering::Relaxed)
+}
+
+pub(super) fn buffered_ms() -> u64 {
+    BUFFERED_MS.load(Ordering::Relaxed)
+}
+
+pub(super) fn reset_counters() {
+    GAPS.store(0, Ordering::Relaxed);
+    BUFFERED_MS.store(0, Ordering::Relaxed);
+}
 
 pub(super) struct Playout {
     target: Duration,
@@ -37,6 +60,10 @@ pub(super) struct Playout {
     held_since: Option<Instant>,
     /// Playing: when the speaker runs out of what it was given.
     speaker_until: Option<Instant>,
+    /// When the speaker last ran dry.
+    dry_at: Option<Instant>,
+    /// Times the speaker ran dry mid-spurt.
+    gaps: u64,
 }
 
 impl Playout {
@@ -48,6 +75,8 @@ impl Playout {
             queued: Duration::ZERO,
             held_since: None,
             speaker_until: None,
+            dry_at: None,
+            gaps: 0,
         }
     }
 
@@ -61,6 +90,13 @@ impl Playout {
         self.queued += length;
         if self.speaker_until.is_none() && self.held_since.is_none() {
             self.held_since = Some(now);
+            if self
+                .dry_at
+                .take()
+                .is_some_and(|dry| now < dry + SPURT_BREAK)
+            {
+                self.gaps += 1;
+            }
         }
     }
 
@@ -85,6 +121,7 @@ impl Playout {
                 if now >= until {
                     // Ran dry: the next packet waits for a full buffer again.
                     self.speaker_until = None;
+                    self.dry_at = Some(until);
                 }
                 break;
             };
@@ -127,6 +164,7 @@ pub(in crate::voice) fn rebuffered(
     let (output_tx, output) = mpsc::channel(AUDIO_SPEAKER_CHANNEL_DEPTH);
     tokio::spawn(async move {
         let mut playout = Playout::new(profile);
+        let mut gaps = 0;
         loop {
             let wake = playout.wake_at();
             tokio::select! {
@@ -142,10 +180,11 @@ pub(in crate::voice) fn rebuffered(
                     return;
                 }
             }
-            tracing::trace!(
-                buffered_ms = playout.buffered(now()).as_millis() as u64,
-                "Codec2 playout"
-            );
+            let buffered_ms = playout.buffered(now()).as_millis() as u64;
+            BUFFERED_MS.store(buffered_ms, Ordering::Relaxed);
+            GAPS.fetch_add(playout.gaps - gaps, Ordering::Relaxed);
+            gaps = playout.gaps;
+            tracing::trace!(buffered_ms, "Codec2 playout");
         }
     });
     output
@@ -235,6 +274,10 @@ mod tests {
         playout.push(packet(), t0 + ms(2_000));
         assert!(playout.release(t0 + ms(2_000)).is_empty(), "fills again");
         assert_eq!(playout.release(t0 + ms(3_000)).len(), 1);
+        assert_eq!(playout.gaps, 1, "600 ms of silence mid-spurt");
+        assert!(playout.release(t0 + ms(3_400)).is_empty());
+        playout.push(packet(), t0 + ms(6_000));
+        assert_eq!(playout.gaps, 1, "a new spurt is no gap");
     }
 
     #[tokio::test]

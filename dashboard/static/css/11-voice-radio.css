@@ -21,3 +21,7 @@
 .voice-memo-format.is-compact { color: var(--status-info-fg); border-color: var(--status-info); }
 .voice-memo-format:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .voice-memo-format[hidden] { display: none; }
+
+/* The diagnostics line of a Codec2 call (voice_radio.js diagText). */
+.lxst-radio-diag { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.lxst-radio-diag[hidden] { display: none; }
