@@ -479,8 +479,12 @@ async fn open_support_email(
         encode_mailto_query_component(subject),
         encode_mailto_query_component(&body)
     );
-    open_platform_url(app, format!("mailto:mail@ratspeak.org?{query}")).await
+    open_platform_url(app, format!("mailto:{FORK_SUPPORT_EMAIL}?{query}")).await
 }
+
+/// This fork: support mail and reports go to its maintainer, the contact in
+/// dashboard/static/js/fork_config.js (scripts/dashboard/test_fork_config.js).
+const FORK_SUPPORT_EMAIL: &str = "info@trifonovtema.ru";
 
 async fn open_platform_url(app: tauri::AppHandle, clean: String) -> Result<(), String> {
     #[cfg(target_os = "ios")]

@@ -18,13 +18,20 @@ for (const name of ['_settingsNormalizeVersion', '_settingsVersionParts', '_sett
 }
 const newer = (release, current) => context._settingsCompareVersions(release, context._settingsNormalizeVersion(current)) > 0;
 
-// "Check for updates" compares upstream releases with ours: the release we are
-// built on is not an update, the next one is.
-assert.equal(newer('1.1.1', '1.1.1-tema.1'), false, 'our build of 1.1.1 is up to date with 1.1.1');
-assert.equal(newer('v1.1.1', '1.1.1-tema.12'), false);
-assert.equal(newer('1.1.2', '1.1.1-tema.1'), true, 'a newer upstream release is offered');
-assert.equal(newer('1.2.0', '1.1.1-tema.3'), true);
-assert.equal(newer('1.1.0', '1.1.1-tema.1'), false);
+// "Check for updates" compares our releases on the site (fork_config.js) with
+// the running build: 1.1.1-tema.1 < 1.1.1-tema.2 < 1.1.2-tema.1, the number
+// after tema counted as a number.
+assert.equal(newer('1.1.1-tema.2', '1.1.1-tema.1'), true, 'our next release is offered');
+assert.equal(newer('1.1.2-tema.1', '1.1.1-tema.2'), true, 'a release on a newer upstream is offered');
+assert.equal(newer('1.1.1-tema.10', '1.1.1-tema.9'), true);
+assert.equal(newer('1.2.0-tema.3', '1.1.9-tema.12'), true);
+assert.equal(newer('1.1.1-tema.1', '1.1.1-tema.1'), false, 'the running release is up to date');
+assert.equal(newer('1.1.1-tema.1', '1.1.1-tema.2'), false, 'an older release is not offered');
+assert.equal(newer('1.1.1-tema.9', '1.1.2-tema.1'), false);
+assert.equal(newer('1.1.1-tema.2', 'Ratspeak v1.1.1-tema.2'), false);
+// A plain upstream number sorts before our builds of it.
+assert.equal(newer('1.1.1', '1.1.1-tema.1'), false);
+assert.equal(newer('1.1.1-tema.1', '1.1.1'), true);
 
 // The radio detail shows the board's firmware only while the radio is
 // connected, escaped, under a label of its own.

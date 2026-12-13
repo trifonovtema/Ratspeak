@@ -128,7 +128,7 @@
     "withGlobalTauri": true,
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://data.source.coop rsmap: http://rsmap.localhost https://rsmap.localhost; img-src 'self' data: blob: rsmap: http://rsmap.localhost https://rsmap.localhost; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://api.github.com https://data.source.coop https://rns.trifonovtema.ru rsmap: http://rsmap.localhost https://rsmap.localhost; img-src 'self' data: blob: rsmap: http://rsmap.localhost https://rsmap.localhost; media-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
     }
   }
 }

@@ -1748,7 +1748,8 @@ class MainActivity : TauriActivity() {
             if (cleanSubject.any { it == '\r' || it == '\n' || it == '\u0000' } || body.contains('\u0000')) {
                 return false
             }
-            val uri = "mailto:mail@ratspeak.org".toUri().buildUpon()
+            // This fork: to its maintainer, the contact in dashboard/static/js/fork_config.js.
+            val uri = "mailto:info@trifonovtema.ru".toUri().buildUpon()
                 .appendQueryParameter("subject", cleanSubject)
                 .appendQueryParameter("body", body)
                 .build()

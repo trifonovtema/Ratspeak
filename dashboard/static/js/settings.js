@@ -736,6 +736,9 @@ function _settingsUpdateError(kind, status) {
 }
 
 function _settingsLatestRelease(signal) {
+    // This fork checks its own site's releases, never upstream's (fork_config.js);
+    // upstream's GitHub check below stays, unreached, so syncs merge cleanly.
+    return RS.fork.latestRelease(signal);
     return fetch(RATSPEAK_RELEASE_LATEST_URL, {
         method: 'GET',
         cache: 'no-store',
@@ -888,15 +891,16 @@ function _settingsShowUpdateAvailable(release, currentVersion) {
 
         built.footer.appendChild(_settingsElement('p', 'rs-update-footnote', ios
             ? "For privacy, Ratspeak doesn't update itself. On iPhone and iPad, updates come through TestFlight."
-            : "For privacy, Ratspeak doesn't update itself. Get Update opens the release on GitHub."));
+            : "For privacy, Ratspeak doesn't update itself. Download opens the downloads page on " + RS.fork.siteName + "."));
         var closeBtn = _settingsElement('button', 'rs-dialog-cancel', 'Close');
         closeBtn.type = 'button';
         closeBtn.addEventListener('click', function() { built.dismiss(null); });
-        var getBtn = _settingsElement('button', 'rs-dialog-confirm', ios ? 'Open TestFlight' : 'Get Update');
+        // This fork: Download opens its site's downloads page (fork_config.js).
+        var getBtn = _settingsElement('button', 'rs-dialog-confirm', ios ? 'Open TestFlight' : 'Download');
         getBtn.type = 'button';
         getBtn.addEventListener('click', function() {
-            var failure = ios ? 'Could not open TestFlight' : 'Could not open GitHub';
-            RS.openExternalUrl(ios ? RATSPEAK_TESTFLIGHT_URL : _settingsReleaseUrl(release.tag)).then(function(opened) {
+            var failure = ios ? 'Could not open TestFlight' : 'Could not open ' + RS.fork.siteName;
+            RS.openExternalUrl(ios ? RATSPEAK_TESTFLIGHT_URL : RS.fork.urls.downloads).then(function(opened) {
                 if (opened) built.dismiss(null);
                 else showToast(failure, 'toast-error', 3500);
             }).catch(function() {
@@ -968,6 +972,7 @@ function _settingsShowUpdateAvailable(release, currentVersion) {
 }
 
 function _settingsUpdateFailureReason(err) {
+    if (err && err.reason) return err.reason; // This fork: the reason fork_config.js gives.
     if (err && err.kind === 'bad-response') return 'GitHub sent an unexpected response. Try again later.';
     if (err && err.kind === 'http' && (err.status === 403 || err.status === 429)) {
         return 'GitHub is limiting requests right now. Try again in a few minutes.';

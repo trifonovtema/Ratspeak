@@ -114,6 +114,9 @@
         }
     });
 
+    // This fork: its own Support page, and a note on the policies saying whose they are (fork_config.js).
+    if (window.RS.fork) DOCUMENTS = window.RS.fork.legalDocuments(DOCUMENTS);
+
     function showError(message) {
         if (typeof showToast === 'function') {
             showToast(message, 'toast-error', 5000);

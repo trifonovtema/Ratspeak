@@ -4045,11 +4045,12 @@ function _channelsOpenReportSheet(context) {
                 return;
             }
             return RS.copyText(body).then(function() {
-                error.textContent = 'No email app was available. The report was copied; send it to mail@ratspeak.org.';
+                // This fork: reports go to its maintainer (fork_config.js).
+                error.textContent = 'No email app was available. The report was copied; send it to ' + RS.fork.contact + '.';
                 if (RS.legal && typeof RS.legal.open === 'function') RS.legal.open('support');
             });
         }).catch(function() {
-            error.textContent = 'Could not prepare the report. Email mail@ratspeak.org or use the Support page.';
+            error.textContent = 'Could not prepare the report. Email ' + RS.fork.contact + ' or use the Support page.';
         }).then(function() {
             prepare.disabled = false;
         });

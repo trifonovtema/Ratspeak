@@ -10596,7 +10596,8 @@ fn public_channels_are_adult_gated_reportable_and_link_to_public_policies() {
     assert!(channels.contains("block_contact"));
     assert!(channels.contains("Report channel content"));
     assert!(channels.contains("Nothing is sent automatically"));
-    assert!(channels.contains("mail@ratspeak.org"));
+    // This fork: reports go to its maintainer (dashboard/static/js/fork_config.js).
+    assert!(channels.contains("RS.fork.contact"));
     assert!(state.contains("window.RS.openSupportEmail"));
     assert!(tauri.contains("fn open_support_email"));
     assert!(tauri.contains("open_support_email,"));
