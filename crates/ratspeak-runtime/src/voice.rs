@@ -33,6 +33,7 @@ use crate::activity::producer::{
 use crate::db;
 use crate::state::{ActivityRequestFence, AppState};
 
+pub mod lora; // This fork: voice over a LoRa radio.
 mod ptt;
 
 const AUDIO_FRAME_CHANNEL_DEPTH: usize = 8;
@@ -380,11 +381,12 @@ pub async fn restart_speaker(state: &AppState, speakerphone: bool) -> VoiceResul
 
 pub async fn call_identity(state: &Arc<AppState>, remote_identity: [u8; 16]) -> VoiceResult<Value> {
     ensure_voice_service_started(state).await?;
+    let profile = lora::call_profile(); // This fork: a Radio call starts as Codec2 700C.
     send_control(
         state,
         TelephonyControl::Call {
             remote_identity,
-            profile: Some(VOICE_INITIAL_PROFILE),
+            profile: Some(profile),
             mode: None,
             discovery_timeout: Duration::from_secs(15),
         },
@@ -394,7 +396,7 @@ pub async fn call_identity(state: &Arc<AppState>, remote_identity: [u8; 16]) -> 
         "ok": true,
         "remote_identity": hex::encode(remote_identity),
         "remote_lxmf_destination": lxmf_destination_for_identity(remote_identity),
-        "profile": profile_key(VOICE_INITIAL_PROFILE),
+        "profile": profile_key(profile),
     }))
 }
 

@@ -178,7 +178,8 @@ function personCallButtonHtml(id, hash, large) {
     if (!action.available) return '';
     var label = action.label === 'Call in Progress' ? 'Call in progress' : action.label;
     return '<button type="button" class="ui-btn ui-btn--pair' + (large ? ' ui-btn--lg' : '') + (action.danger ? ' ui-btn--danger' : '') +
-        '" id="' + id + '" data-hash="' + escapeHtml(hash) + '"' + (action.disabled ? ' disabled' : '') + '>' + RS.kit.icon('phone') + escapeHtml(label) + '</button>';
+        '" id="' + id + '" data-hash="' + escapeHtml(hash) + '"' + (action.disabled ? ' disabled' : '') + '>' + RS.kit.icon('phone') + escapeHtml(label) + '</button>' +
+        (window.RS && RS.voiceRadio ? RS.voiceRadio.personButtonHtml(id, hash, large) : ''); // This fork: Radio call (voice_radio.js).
 }
 
 function personActionsHtml(model, idPrefix, large) {

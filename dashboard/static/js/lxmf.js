@@ -324,7 +324,7 @@ function voiceActionButtonHtml(id, hash) {
     return '<button type="button" class="' + className + '" id="' + id + '" data-hash="' + escapeHtml(hash) + '"' + disabled + '>' +
         action.icon +
         '<span>' + escapeHtml(action.label) + '</span>' +
-    '</button>';
+    '</button>' + (window.RS && RS.voiceRadio ? RS.voiceRadio.actionButtonHtml(id, hash) : ''); // This fork: Radio call (voice_radio.js).
 }
 
 function wireVoiceActionButton(id, beforeAction) {
@@ -341,6 +341,7 @@ function wireVoiceActionButton(id, beforeAction) {
         if (typeof beforeAction === 'function') beforeAction();
         _voiceRunPrimaryAction(hash);
     });
+    if (window.RS && RS.voiceRadio) RS.voiceRadio.wireActionButton(id, beforeAction); // This fork: Radio call (voice_radio.js).
 }
 
 function _voiceAudioIssueLabel() {
@@ -709,6 +710,7 @@ function _voiceRenderCallSurface(ids) {
         speakerBtn.setAttribute('aria-label', speakerLabel);
         speakerBtn.innerHTML = _voiceIcon(lxstVoiceState.speakerphone ? 'speaker-on' : 'speaker', 18);
     }
+    if (window.RS && RS.voiceRadio) RS.voiceRadio.decorate(surface, controls, peer); // This fork: Radio calls (voice_radio.js).
 }
 
 function _voiceActiveMatchesContact(hash) {
@@ -790,7 +792,7 @@ function _voiceCancelMemoForCall() {
     return Promise.resolve();
 }
 
-function _voiceStartCall(hash) {
+function _voiceStartCall(hash, radio) { // This fork: radio starts a Radio call (voice_radio.js).
     if (!lxstVoiceState.available || !hash) return Promise.resolve();
     var dialToken = ++_voiceDialToken;
     _voiceHaptic('selection');
@@ -802,7 +804,7 @@ function _voiceStartCall(hash) {
     return _voiceCancelMemoForCall().then(_voiceAfterNextPaint).then(_voiceEnsurePlaybackReady).then(_voiceEnsureMicrophonePermission).then(function() {
         if (dialToken !== _voiceDialToken || !_voiceActiveMatchesContact(hash)) return;
         _voicePrimeNativeCallRoute();
-        return RS.invoke('voice_call', { args: { hash: hash } }).then(function(result) {
+        return RS.invoke(radio ? 'voice_radio_call' : 'voice_call', { args: { hash: hash } }).then(function(result) {
             if (dialToken !== _voiceDialToken || !_voiceActiveMatchesContact(hash)) return;
             if (result && result.requested_hash) lxstVoiceState.lastDialHash = result.requested_hash;
             renderVoiceUi();
@@ -1018,6 +1020,7 @@ function renderVoiceUi() {
         var who = lxmfActiveContact ? _conversationNameInfo(lxmfActiveContact, null, false) : null;
         var first = who && !who.isHash ? String(who.name || '').trim().split(/\s+/)[0] : '';
         callBtn.setAttribute('aria-label', callBtn.disabled ? 'Call in progress' : (first ? 'Call ' + first : 'Call'));
+        if (window.RS && RS.voiceRadio) RS.voiceRadio.syncCallButton(callBtn); // This fork: Radio call beside Call (voice_radio.js).
     }
 
     _voiceRestoreHeaderStatus();
@@ -1120,10 +1123,12 @@ function renderVoiceIncomingSheet() {
     if (sheet && typeof sheet.focus === 'function') {
         sheet.setAttribute('tabindex', '-1');
     }
+    if (window.RS && RS.voiceRadio) RS.voiceRadio.decorateIncoming(sheet, incoming); // This fork: Radio calls (voice_radio.js).
 }
 
 function _voiceHandleUpdate(data) {
     if (!data || typeof data !== 'object') return;
+    if (window.RS && RS.voiceRadio) RS.voiceRadio.noteUpdate(data); // This fork: Radio calls (voice_radio.js).
     var previousActive = lxstVoiceState.active;
     var shouldPlayNoAnswerCue = false;
     if (data.type === 'service') {

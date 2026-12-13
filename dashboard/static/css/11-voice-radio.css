@@ -1,0 +1,4 @@
+/* Radio calls over LoRa (voice_radio.js): the codec in the call strip (it gives way first to the call's status and time) and the Radio call button beside Call. */
+.lxst-radio-codec { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-sm); color: var(--text-muted); }
+.lxst-radio-codec::before { content: "·"; margin-right: var(--space-2); }
+.lxst-radio-codec[hidden] { display: none; }

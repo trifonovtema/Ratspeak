@@ -37,3 +37,5 @@ pub mod sos;
 pub mod system;
 #[cfg(feature = "lxst-voice")]
 pub mod voice;
+#[cfg(feature = "lxst-voice")]
+pub mod voice_radio; // This fork: Radio call over LoRa.
