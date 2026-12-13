@@ -5,13 +5,14 @@ APP_NAME ?= Tema Ratspeak
 MAC_APP  := src-tauri/target/debug/bundle/macos/$(APP_NAME).app
 TEST_PROFILE ?= $(abspath ..)/dev-data
 
-.PHONY: help deps css mac mac-run mac-run-test ios android android-install \
+.PHONY: help deps css mac mac-release mac-run mac-run-test ios android android-install \
 	android-release check check-quick fmt fmt-check ci-scripts test test-dashboard \
 	clippy clippy-ios msrv api sync-upstream
 
 help:
 	@echo "make deps            sibling repos (rsReticulum, rsLXMF, rsLXST, lrgp-rs) at the pinned commits"
 	@echo "make mac             build the Mac app \"$(APP_NAME)\""
+	@echo "make mac-release     the same, a release build (to hand out)"
 	@echo "make mac-run         start it (its own data, apart from the official app)"
 	@echo "make mac-run-test    start a second copy on the test profile $(TEST_PROFILE)"
 	@echo "make ios             build and install on the iPhone on the cable"
@@ -40,6 +41,9 @@ css:
 
 mac:
 	bash fork/mac-build.sh
+
+mac-release:
+	bash fork/mac-build.sh release
 
 mac-run:
 	open "$(MAC_APP)"

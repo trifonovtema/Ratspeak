@@ -2,7 +2,8 @@
 # Build this Ratspeak fork as its own Mac app ("Tema Ratspeak.app",
 # dev.tema.ratspeak), separate from the official Ratspeak in /Applications.
 #
-#   make mac  (or: bash fork/mac-build.sh)
+#   make mac          debug build  (or: bash fork/mac-build.sh)
+#   make mac-release  release build, to hand out (or: bash fork/mac-build.sh release)
 #
 # It keeps its data apart from the official app (its own bundle id). Run it:
 #   make mac-run                         its own data
@@ -10,6 +11,12 @@
 #
 # Optional: APP_ID=..., APP_NAME=...
 set -euo pipefail
+
+case "${1:-debug}" in
+  debug) PROFILE=debug; BUILD_FLAGS=(--debug) ;;
+  release) PROFILE=release; BUILD_FLAGS=() ;;
+  *) echo "usage: $0 [debug|release]" >&2; exit 2 ;;
+esac
 
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 APP_DIR=$REPO/src-tauri
@@ -21,5 +28,5 @@ cd "$APP_DIR"
 bash ../dashboard/build-css.sh
 unset TAURI_CONFIG TAURI_DEV_HOST
 CONFIG=$(python3 -I -c 'import json,sys; print(json.dumps({"identifier": sys.argv[1], "productName": sys.argv[2]}))' "$APP_ID" "$APP_NAME")
-cargo tauri build --debug --bundles app --config "$CONFIG" -- --locked
-echo "App: $APP_DIR/target/debug/bundle/macos/$APP_NAME.app"
+cargo tauri build ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --bundles app --config "$CONFIG" -- --locked
+echo "App: $APP_DIR/target/$PROFILE/bundle/macos/$APP_NAME.app"

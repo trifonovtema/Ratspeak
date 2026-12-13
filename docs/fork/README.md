@@ -142,7 +142,15 @@ says so.
 ```bash
 make mac         # builds src-tauri/target/debug/bundle/macos/Tema Ratspeak.app
 make mac-run     # starts it
+make mac-release # a release build, to hand out (the website):
+                 # src-tauri/target/release/bundle/macos/Tema Ratspeak.app
 ```
+
+`make mac-release` builds the same app (same name, bundle id and data) without
+debug: smaller and faster, and slower to build. It is signed ad hoc only, not
+with a Developer ID, and not notarized: on another Mac, macOS refuses it the
+first time until it is allowed in System Settings, Privacy & Security (Open
+Anyway).
 
 Its data lives in `~/Library/Application Support/dev.<user>.ratspeak/.ratspeak/`,
 apart from the official app (`org.ratspeak.desktop`). To try a second
