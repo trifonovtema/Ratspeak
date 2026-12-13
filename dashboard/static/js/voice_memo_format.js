@@ -23,6 +23,7 @@
     var _resolvedFor = null;
     var _resolving = null;
     var _select = null;
+    var _wrap = null;
 
     function _contact() { return typeof lxmfActiveContact !== 'undefined' ? lxmfActiveContact : null; }
     function _toast(message, tone) { if (typeof showToast === 'function') showToast(message, tone || 'toast-info', 4000); }
@@ -67,7 +68,8 @@
             _render();
             return _resolved;
         }).catch(function() {
-            if (_resolving === request) { _resolved = null; _render(); }
+            // Not remembered: the next look asks again.
+            if (_resolving === request) { _resolved = null; _resolvedFor = null; _render(); }
             return null;
         });
         _resolving = request;
@@ -99,16 +101,26 @@
         }
     }
 
+    // Shown with the record button. Auto is looked up again each time it
+    // shows (another conversation, a path learned since), on each press of
+    // record, and when the selector is opened.
     function _sync(record) {
         if (!_select) return;
-        _select.hidden = !!record.hidden;
-        if (!_select.hidden) resolve(false);
+        var hidden = !!record.hidden;
+        var appeared = _wrap.hidden && !hidden;
+        _wrap.hidden = hidden;
+        if (!hidden && (appeared || _contact() !== _resolvedFor)) resolve(true);
     }
 
     function mount() {
         var record = document.getElementById('voice-memo-record-btn');
         var slot = record && record.parentNode;
         if (!slot || !slot.parentNode || document.getElementById('voice-memo-format')) return false;
+        // The pill is drawn by the wrapper; the select fills its 44 px height
+        // (the app's touch target).
+        _wrap = document.createElement('span');
+        _wrap.className = 'voice-memo-format-wrap';
+        _wrap.hidden = true;
         _select = document.createElement('select');
         _select.id = 'voice-memo-format';
         _select.className = 'voice-memo-format';
@@ -121,12 +133,24 @@
         _select.addEventListener('change', function() { choose(_select.value); });
         // Another conversation, or a path learned since: look again when opened.
         _select.addEventListener('focus', function() { resolve(true); });
-        slot.parentNode.insertBefore(_select, slot);
+        record.addEventListener('pointerdown', function() { resolve(true); });
+        _wrap.appendChild(_select);
+        slot.parentNode.insertBefore(_wrap, slot);
         _render();
         if (typeof MutationObserver === 'function') {
             new MutationObserver(function() { _sync(record); }).observe(record, { attributes: true, attributeFilter: ['hidden'] });
         }
-        setInterval(function() { _sync(record); }, 1500);
+        // lxmf.js syncs the composer when a conversation opens; follow it.
+        var memos = window.RS.voiceMemos;
+        if (memos && typeof memos.syncComposer === 'function' && !memos.syncComposer._voiceMemoFormat) {
+            var syncComposer = memos.syncComposer;
+            memos.syncComposer = function() {
+                var result = syncComposer.apply(this, arguments);
+                _sync(record);
+                return result;
+            };
+            memos.syncComposer._voiceMemoFormat = true;
+        }
         _sync(record);
         if (window.RS.invoke) {
             RS.invoke('voice_memo_format_choice').then(function(result) {

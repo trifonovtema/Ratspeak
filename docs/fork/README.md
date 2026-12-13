@@ -402,7 +402,9 @@ What the fork changes:
   yet, a device whose only running interfaces are radios), else as
   upstream (Opus); Codec2 700C always; Opus as upstream (which still
   picks 700C for an app that takes no compression). It shows what Auto
-  picks ("Auto · 700C"). A 700C message is at most 15 s
+  picks ("Auto · 700C"), looked up again whenever the record button
+  shows, on each press of record and when the selector opens; the app
+  decides again when recording starts. A 700C message is at most 15 s
   (`voice_memo/compact.rs`): the timer counts to 0:15 and the recording
   stops there for review, with a toast saying why. Settings key
   `fork_voice_memo_format` (`auto`, `c2`, `opus`); commands
