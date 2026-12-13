@@ -18,14 +18,10 @@
     .lxst-call-strip.is-radio-cue .lxst-call-strip-indicator { transform: none; }
 }
 
-/* The voice message format beside the record button (voice_memo_format.js): Auto, Codec2 700C or Opus. */
-.voice-memo-format-wrap { position: relative; align-self: center; flex: 0 0 auto; display: inline-flex; align-items: center; min-height: var(--touch-target); margin: 0 2px; }
-.voice-memo-format-wrap::before { content: ""; position: absolute; inset: 6px 0; border: 1px solid var(--border-control); border-radius: 999px; background: var(--surface-control); pointer-events: none; }
-.voice-memo-format-wrap:has(.is-compact)::before { border-color: var(--status-info); }
-.voice-memo-format-wrap[hidden] { display: none; }
-.voice-memo-format { -webkit-appearance: none; appearance: none; position: relative; max-width: 112px; height: var(--touch-target); min-height: var(--touch-target); padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font: inherit; font-size: var(--text-xs); text-overflow: ellipsis; white-space: nowrap; overflow: hidden; cursor: pointer; }
-.voice-memo-format.is-compact { color: var(--status-info-fg); }
-.voice-memo-format:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+/* The voice message format on the record button (voice_memo_format.js): a badge for Codec2 700C or Auto; a long press opens the menu. */
+#voice-memo-record-btn { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.voice-memo-format-badge { position: absolute; top: 2px; right: 0; min-width: 14px; padding: 0 3px; border-radius: 999px; background: var(--accent); color: var(--on-accent); box-shadow: 0 0 0 1.5px var(--input-bg); font-size: 9px; font-weight: 600; line-height: 13px; letter-spacing: .02em; text-align: center; font-variant-numeric: tabular-nums; pointer-events: none; }
+.voice-memo-format-badge[hidden] { display: none; }
 
 /* The diagnostics line of a Codec2 call (voice_radio.js diagText). */
 .lxst-radio-diag { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-muted); }

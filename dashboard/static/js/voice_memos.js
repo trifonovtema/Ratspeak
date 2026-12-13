@@ -1593,7 +1593,7 @@
             record.addEventListener('pointerdown', function(event) {
                 if (event.button !== undefined && event.button !== 0) return;
                 pointerPressedRecord = true;
-                if (Date.now() - recordShownAt >= RECORD_SETTLE_MS) startRecording();
+                if (Date.now() - recordShownAt >= RECORD_SETTLE_MS) (window.RS && RS.voiceMemoFormat ? RS.voiceMemoFormat.press(event, startRecording) : startRecording()); // This fork: records on release, a long press picks the format (voice_memo_format.js).
             });
             record.addEventListener('click', function() {
                 if (pointerPressedRecord) {

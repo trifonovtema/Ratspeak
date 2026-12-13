@@ -106,7 +106,7 @@ ratspeak/
 | Board firmware | a LoRa radio's detail names the firmware of the board it talks to: `1.86-tema.1` for ours, `1.86` for others; needs our rsReticulum fork; see [Board firmware version](#board-firmware-version) | `crates/ratspeak-runtime/src/state.rs`, `dashboard/static/js/network_view.js`, `../rsReticulum` branch `ratspeak-fork` |
 | Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
 | About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
-| Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; Codec2 calls buffer a second of speech; voice messages choose Auto (700C over a radio), Codec2 700C or Opus beside the record button; see [Voice over LoRa](#voice-over-lora) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js` |
+| Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; Codec2 calls buffer a second of speech; voice messages are Opus by default, and a long press on the microphone picks Codec2 700C or Auto (700C over a radio); see [Voice over LoRa](#voice-over-lora) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -413,19 +413,26 @@ What the fork changes:
   buffered against the 1 s target: `voice_call_update` of type
   `radio_stats`. The counters go to the debug log on each refresh and to
   the info log when the call ends ("LXST call counters at the end").
-- **Voice message format.** A selector before the record button: Auto
-  (default) records LXMF's compact Codec2 700C when the path to the
-  contact goes over a radio (the interface of its known path; with no path
-  yet, a device whose only running interfaces are radios), else as
-  upstream (Opus); Codec2 700C always; Opus as upstream (which still
-  picks 700C for an app that takes no compression). It shows what Auto
-  picks ("Auto · 700C"), looked up again whenever the record button
-  shows, on each press of record and when the selector opens; the app
-  decides again when recording starts. A 700C message is at most 15 s
+- **Voice message format.** Opus by default, as upstream (which still
+  picks 700C for an app that takes no compression). To change it, hold
+  the microphone button for half a second (or right-click it, or press
+  the context menu key or Shift+F10 on it): a menu offers Opus, Codec2
+  700C (always LXMF's compact 700C) and Auto (700C when the path to the
+  contact goes over a radio: the interface of its known path, or with no
+  path yet a device whose only running interfaces are radios; otherwise
+  Opus), the current one checked. Picking only remembers the format; a
+  toast says what it means (for Auto, what it picks for this contact
+  now). A long press never records: a short press records when it is
+  released, and Enter or Space records at once. While the format is not
+  Opus, a small badge on the microphone says "700C" or "A", and its name
+  says the format and "long press to change". The app decides again
+  when recording starts. A 700C message is at most 15 s
   (`voice_memo/compact.rs`): the timer counts to 0:15 and the recording
   stops there for review, with a toast saying why. Settings key
-  `fork_voice_memo_format` (`auto`, `c2`, `opus`); commands
-  `voice_memo_format_choice`, `set_voice_memo_format_choice`.
+  `fork_voice_memo_format` (`opus`, the default, `c2`, `auto`); commands
+  `voice_memo_format_choice`, `set_voice_memo_format_choice`;
+  `voice_memos.js` hands its pointer press to
+  `RS.voiceMemoFormat.press` (a line marked "This fork").
 
 A 700C packet carries 400 ms of speech in about 116 bytes with
 Reticulum's link encryption. Its time on air, with one talker sending
