@@ -7,7 +7,9 @@
 #
 # A missing repository is cloned. One with local changes is left alone and
 # reported. One at another commit is moved to the pinned commit (detached
-# HEAD), fetching first if needed.
+# HEAD), fetching first if needed: from the pinned repository, which for
+# rsReticulum is our fork (branch ratspeak-fork, docs/fork/README.md), not
+# the clone's origin.
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
 cd "$REPO"
@@ -29,7 +31,9 @@ PY
     echo "$name: ok at ${commit:0:9}"
     continue
   fi
-  git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null || git -C "$dir" fetch --quiet origin
+  git -C "$dir" cat-file -e "$commit^{commit}" 2>/dev/null \
+    || git -C "$dir" fetch --quiet "$url" "$commit" \
+    || git -C "$dir" fetch --quiet origin
   git -C "$dir" -c advice.detachedHead=false checkout --quiet "$commit"
   echo "$name: moved to ${commit:0:9}"
 done

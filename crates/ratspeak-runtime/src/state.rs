@@ -3864,9 +3864,9 @@ fn radio_battery(
 }
 
 /// The firmware version an RNode reported: our boards' own (`1.86-tema.1`),
-/// else the protocol version (`1.86`). `None` until rns-interface reports a
-/// `firmware_version` key, which needs the change docs/fork/README.md
-/// describes (Board firmware version).
+/// else the protocol version (`1.86`). The `firmware_version` key comes from
+/// our rsReticulum branch, `ratspeak-fork` (docs/fork/README.md, Board
+/// firmware version); `None` until the board answered.
 fn radio_firmware(
     radio: &[(&'static str, rns_transport::messages::InterfaceStatValue)],
 ) -> Option<String> {
@@ -4248,6 +4248,36 @@ mod tests {
         assert_eq!(rows[1]["firmware"], "1.86");
         assert_eq!(rows[2]["firmware"], serde_json::Value::Null);
         assert_eq!(rows[3]["firmware"], serde_json::Value::Null);
+    }
+
+    /// The replies an RNode sends to rns-interface's detect sequence reach
+    /// the radio's stats row: our board's own version, else the protocol one.
+    #[test]
+    fn rnode_version_replies_reach_the_interface_stats_payload() {
+        use rns_interface::rnode::{
+            CMD_FORK_VERSION, CMD_FW_VERSION, RNodeRadioKind, RNodeRadioStats,
+            build_detect_sequence,
+        };
+        let detect = rns_interface::kiss::RawKissDeframer::new().feed(&build_detect_sequence());
+        assert!(detect.contains(&(CMD_FORK_VERSION, vec![0x00])));
+
+        let state = make_state();
+        let mut stats = RNodeRadioStats::default();
+        // USB: two version bytes and a 4-byte build number.
+        stats.observe(
+            RNodeRadioKind::Single,
+            CMD_FW_VERSION,
+            &[1, 86, 0, 0, 5, 0x71],
+        );
+        let mut stock = interface_stat(90, "Stock board", true);
+        stock.radio = stats.stat_keys(RNodeRadioKind::Single);
+        stats.observe(RNodeRadioKind::Single, CMD_FORK_VERSION, b"1.86-tema.1");
+        let mut ours = interface_stat(91, "Our board", true);
+        ours.radio = stats.stat_keys(RNodeRadioKind::Single);
+
+        let payload = state.interface_stats_payload(&[stock, ours]);
+        assert_eq!(payload["interfaces"][0]["firmware"], "1.86");
+        assert_eq!(payload["interfaces"][1]["firmware"], "1.86-tema.1");
     }
 
     #[tokio::test]
