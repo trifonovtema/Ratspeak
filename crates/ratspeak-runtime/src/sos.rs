@@ -170,8 +170,13 @@ pub struct SosAlert {
     pub dest_hash: String,
     pub state: SosState,
     /// Unix second the SOS started: the sender's start time from its marker,
-    /// never far ahead of our clock.
+    /// never far ahead of our clock. For showing.
     pub started_at: i64,
+    /// The start exactly as the sender's marker gives it, by their clock:
+    /// what tells one SOS from the next, so a sender whose clock runs ahead
+    /// is not taken for a new alarm with every update.
+    #[serde(default)]
+    pub marker_started_at: i64,
     /// When the newest signal was sent, by the sender's clock: an older copy
     /// arriving late (from an Offline Inbox) changes nothing.
     pub sent_at: f64,
@@ -254,6 +259,7 @@ pub(crate) fn apply_signal(
                 dest_hash: sender.to_string(),
                 state: SosState::Cancelled,
                 started_at: now as i64,
+                marker_started_at: 0,
                 sent_at,
                 updated_at: now,
                 location: None,
@@ -263,12 +269,20 @@ pub(crate) fn apply_signal(
         (SosSignal::Raised { started_at }, Some(i)) => {
             let alert = &mut alerts[i];
             // A cancelled SOS raised again, or one started anew (its end
-            // did not reach us), is a new alarm.
-            let new = !alert.is_active() || clamp(started_at) > alert.started_at;
+            // did not reach us), is a new alarm. The sender's own start
+            // tells them apart; one stored before it was kept is known by
+            // the start shown.
+            let known = if alert.marker_started_at != 0 {
+                alert.marker_started_at
+            } else {
+                alert.started_at
+            };
+            let new = !alert.is_active() || started_at > known;
             if new {
                 alert.started_at = clamp(started_at);
                 alert.location = None;
             }
+            alert.marker_started_at = started_at;
             alert.state = SosState::Active;
             alert.sent_at = sent_at;
             alert.updated_at = now;
@@ -290,6 +304,7 @@ pub(crate) fn apply_signal(
                 dest_hash: sender.to_string(),
                 state: SosState::Active,
                 started_at: clamp(started_at),
+                marker_started_at: started_at,
                 sent_at,
                 updated_at: now,
                 location: fix,
@@ -789,6 +804,44 @@ mod tests {
         assert!(
             matches!(change, SosChange::Updated(ref a) if a.location.unwrap().fixed_at == 1_700)
         );
+    }
+
+    // A sender whose clock runs an hour ahead: every update carries the same
+    // start, which is clamped anew each time. It stays one alarm, shown with
+    // the start it was first given.
+    #[test]
+    fn a_fast_clocks_updates_are_one_alarm() {
+        let mut alerts = Vec::new();
+        let start = 1_000 + 3_600;
+        let change = apply_signal(
+            &mut alerts,
+            ALICE,
+            raised(start),
+            start as f64,
+            None,
+            1_000.0,
+        );
+        assert!(matches!(change, SosChange::Raised(ref a) if a.started_at == 1_600));
+        for step in 1..4 {
+            let now = 1_000.0 + 300.0 * f64::from(step);
+            let sent = start as f64 + 300.0 * f64::from(step);
+            let change = apply_signal(&mut alerts, ALICE, raised(start), sent, None, now);
+            let SosChange::Updated(alert) = change else {
+                panic!("update {step}: {change:?}")
+            };
+            assert_eq!(alert.started_at, 1_600);
+            assert_eq!(alert.marker_started_at, start);
+        }
+        // Its next SOS is a new alarm.
+        let change = apply_signal(
+            &mut alerts,
+            ALICE,
+            raised(start + 7_200),
+            start as f64 + 7_200.0,
+            None,
+            9_000.0,
+        );
+        assert!(matches!(change, SosChange::Raised(_)));
     }
 
     #[test]
