@@ -29,8 +29,19 @@ BEHIND=$(git rev-list --count "$BRANCH..upstream/main")
 echo "$BRANCH is $BEHIND commit(s) behind upstream/main and carries $(git rev-list --count "upstream/main..$BRANCH") on top of it."
 UP_RNS=$(git show upstream/main:release/dependency-set.json | python3 -I -c \
   'import json, sys; print(next(c["commit"] for c in json.load(sys.stdin)["components"] if c["id"] == "rsreticulum"))')
-if git -C ../rsReticulum merge-base --is-ancestor "$UP_RNS" ratspeak-fork 2>/dev/null; then
-  echo "rsReticulum: ratspeak-fork is on upstream's pin ${UP_RNS:0:9}."
+RNS_REF=
+for ref in ratspeak-fork fork/ratspeak-fork origin/ratspeak-fork; do
+  if git -C ../rsReticulum rev-parse --verify --quiet "$ref^{commit}" >/dev/null 2>&1; then
+    RNS_REF=$ref
+    break
+  fi
+done
+if [ -z "$RNS_REF" ]; then
+  echo "rsReticulum: ../rsReticulum has no ratspeak-fork branch; set it up as docs/fork/README.md (Repositories and branches) says."
+elif ! git -C ../rsReticulum cat-file -e "$UP_RNS^{commit}" 2>/dev/null; then
+  echo "rsReticulum: upstream pins ${UP_RNS:0:9}, which ../rsReticulum has not fetched; fetch upstream's rsReticulum and run this again."
+elif git -C ../rsReticulum merge-base --is-ancestor "$UP_RNS" "$RNS_REF"; then
+  echo "rsReticulum: $RNS_REF is on upstream's pin ${UP_RNS:0:9}."
 else
   echo "rsReticulum: upstream pins ${UP_RNS:0:9}; rebase ratspeak-fork onto it (docs/fork/README.md, Keeping up with upstream)."
 fi
