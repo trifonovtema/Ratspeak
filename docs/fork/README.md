@@ -105,6 +105,7 @@ ratspeak/
 | Announces | auto-announce every 20 minutes by default (upstream: 1 hour), with 20 minutes in the list | `crates/ratspeak-runtime/src/lib.rs`, `dashboard/static/js/settings.js` |
 | Board firmware | a LoRa radio's detail names the firmware of the board it talks to: `1.86-tema.1` for ours, `1.86` for others; needs our rsReticulum fork; see [Board firmware version](#board-firmware-version) | `crates/ratspeak-runtime/src/state.rs`, `dashboard/static/js/network_view.js`, `../rsReticulum` branch `ratspeak-fork` |
 | Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
+| About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -145,6 +146,41 @@ Settings keys: `sos_contacts.<identity>` (emergency contacts),
 `sos_active` (our SOS, with the shares it took over, given back when it
 ends) and `sos_alerts.<identity>` (contacts' alarms).
 
+### About and support
+
+The fork's addresses live in `dashboard/static/js/fork_config.js`
+(`RS.fork`): the site `rns.trifonovtema.ru`, the source
+`github.com/trifonovtema/Ratspeak`, and the contact `info@trifonovtema.ru`.
+Upstream files call it at lines marked "This fork": `settings.js` (the
+update check and its dialog), `legal_documents.js`, `channels.js` (the
+report flow) and the module's `<script>` line in `index.html`. The About
+links and the update row are changed by the module itself, so the one long
+line of settings markup in `index.html` stays upstream's. The contact is
+also in `src-tauri/src/lib.rs` (`FORK_SUPPORT_EMAIL`) and
+`MainActivity.kt`, which open the support mail;
+`scripts/dashboard/test_fork_config.js` keeps the three equal.
+
+- **Check for updates** reads `https://rns.trifonovtema.ru/firmware/latest.json`
+  (`{"manifest": "<release>/manifest.json"}`), then that manifest, and offers
+  the highest `forkVersion` of its `apps` entry for this platform (`android`,
+  `macos`) when it is newer than the running version. Download opens
+  `https://rns.trifonovtema.ru/downloads`. iPhone, iPad, Windows and Linux
+  have no build on the site: the row says updates come from the developer
+  and checks nothing. The site must send `Access-Control-Allow-Origin: *`
+  for `/firmware/*.json` (the webview's origin is `tauri://localhost` on
+  macOS and iOS, `http://tauri.localhost` on Android), and the app's CSP
+  (`src-tauri/tauri.conf.json`, `connect-src`) allows the site. Upstream's
+  GitHub check stays in `settings.js`, unreached, so syncs merge cleanly.
+- **Policies**: Licenses are upstream's, unchanged (the Reticulum License
+  requires them). Privacy policy, Terms of use and Community guidelines keep
+  upstream's text under a note: an unofficial build by an independent
+  maintainer, not made or endorsed by Ratspeak LLC, with the fork's contact;
+  their email buttons say "Email the maintainer". Support and safety is the
+  fork's own short page.
+- **Contacts**: support mail and channel reports go to
+  `info@trifonovtema.ru`. Upstream's public hubs (`1/2/3.ratspeak.org`) stay
+  in the server list.
+
 ## How it fits together
 
 - `crates/ratspeak-db` - SQLite schema and queries.
@@ -176,9 +212,10 @@ it as `RATSPEAK_DISPLAY_VERSION`, which `app_display_version()`
 
 `VERSION`, the Cargo and Tauri versions, the macOS/iOS bundle version and
 the Android versionCode stay upstream's, so syncing never conflicts on
-them. "Check for updates" compares upstream's releases with this: `1.1.1`
-is not newer than `1.1.1-tema.1`, `1.1.2` is. A plain `cargo` build or
-test without the scripts shows upstream's `1.1.1`.
+them. "Check for updates" compares this with our releases on the site
+([About and support](#about-and-support)): `1.1.1-tema.1` < `1.1.1-tema.2`
+< `1.1.2-tema.1`. A plain `cargo` build or test without the scripts shows
+upstream's `1.1.1`.
 
 **A new release of ours:** raise N in `fork/VERSION` (`tema.1` ->
 `tema.2`) in its own commit, `fork: Ratspeak 1.1.1-tema.2`, whose body
