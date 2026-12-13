@@ -189,7 +189,8 @@ Bluetooth alike) sends the 0xEF query right after `CMD_FW_VERSION`, and
 replaces it with the 0xEF reply (1-32 printable ASCII bytes) when one
 comes. Each `CMD_FW_VERSION` reply starts over, so a board reflashed with
 other firmware shows `1.86` after it reconnects. Multi-radio boards
-(`RNodeMultiInterface`) report no version. Upstream rsReticulum has none of
+(`RNodeMultiInterface`) and boards on an Android phone's USB port keep no
+such stats, so they show no line. Upstream rsReticulum has none of
 this: built against it, the line does not appear.
 
 ## Set up a machine
