@@ -106,6 +106,7 @@ ratspeak/
 | Board firmware | a LoRa radio's detail names the firmware of the board it talks to: `1.86-tema.1` for ours, `1.86` for others; needs our rsReticulum fork; see [Board firmware version](#board-firmware-version) | `crates/ratspeak-runtime/src/state.rs`, `dashboard/static/js/network_view.js`, `../rsReticulum` branch `ratspeak-fork` |
 | Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
 | About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
+| Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; Codec2 calls buffer a second of speech; voice messages choose Auto (700C over a radio), Codec2 700C or Opus beside the record button; see [Voice over LoRa](#voice-over-lora) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -362,8 +363,108 @@ preset "Heltec V4 boards") are already the settings every device must share:
 |---|---|---|---|---|
 | 868.825 MHz | 125 kHz | 7 | 7 | 14 dBm (25 mW, the limit for 868.7-869.2 MHz) |
 
-About 3.9 kbit/s: text and voice messages get through; live calls (Opus,
-16 kbit/s) do not.
+About 3.9 kbit/s: text and voice messages get through; Opus calls
+(16 kbit/s) do not, a Radio call does (below).
+
+### Voice over LoRa
+
+What the fork changes:
+
+- **Radio call.** Wherever a call starts (the chat header, a person's
+  sheet and page) there are two buttons: Call, as upstream (Opus, adapting to the link),
+  and Radio call: Codec2 700C (700 bit/s, 400 ms packets), push-to-talk,
+  and never adapting up to Opus on that link. Nothing switches by
+  itself. The callee follows the caller's codec; its incoming-call sheet
+  says "Incoming radio call", and the call strip "Codec2 700C ·
+  push-to-talk". Command `voice_radio_call` (same arguments as
+  `voice_call`).
+- **Push-to-talk.** One way at a time: while the peer's speech arrives
+  the talk button says "Peer is talking" and waits. A press counts down
+  its 10 s ("Talking · 7 s left"). A ring round the call's avatar shows
+  who talks; it flashes as talking or hearing starts and stops (with a
+  haptic, when haptics are on). Holding Space talks on a keyboard.
+- **Playout buffer.** A Codec2 talk spurt plays once 1 s of speech has
+  arrived (or 1 s after its first packet), then each packet goes to the
+  speaker just before the last one ends; a dry buffer fills again. Opus
+  keeps its 120 ms. It sits in front of the speaker on every platform
+  (CPAL on macOS and iOS, the AudioTrack on Android):
+  `voice/lora/playout.rs`, `CODEC2_PLAYOUT_PREBUFFER_MS`.
+- **Diagnostics.** An established Codec2 call shows, every 1.5 s,
+  "Tx 24 · Rx 31 · Drop 0 · Gaps 1 · Buf 0.6/1.0 s": frames sent and
+  received, received frames the speaker had no room for, times playback
+  ran dry while the peer talked, and speech buffered against the 1 s
+  target: `voice_call_update` of type
+  `radio_stats`. The counters go to the debug log on each refresh and to
+  the info log when the call ends ("LXST call counters at the end").
+- **Voice message format.** A selector before the record button: Auto
+  (default) records LXMF's compact Codec2 700C when the path to the
+  contact goes over a radio (the interface of its known path; with no path
+  yet, a device whose only running interfaces are radios), else as
+  upstream (Opus); Codec2 700C always; Opus as upstream (which still
+  picks 700C for an app that takes no compression). It shows what Auto
+  picks ("Auto · 700C"). A 700C message is at most 15 s
+  (`voice_memo/compact.rs`): the timer counts to 0:15 and the recording
+  stops there for review, with a toast saying why. Settings key
+  `fork_voice_memo_format` (`auto`, `c2`, `opus`); commands
+  `voice_memo_format_choice`, `set_voice_memo_format_choice`.
+
+A 700C packet carries 400 ms of speech in about 116 bytes with
+Reticulum's link encryption. Its time on air, with one talker sending
+every 400 ms:
+
+| Radio settings | On air per packet | Share of the channel |
+|---|---|---|
+| SF7, 125 kHz, CR 4/7 (the boards' preset) | about 281 ms | 70% |
+| SF7, 125 kHz, CR 4/5 | about 212 ms | 53% |
+| SF7, 250 kHz, CR 4/5 | about 116 ms | 29% |
+
+Why push-to-talk only: on the boards' preset one talker already takes 70%
+of the channel, before CSMA waits and Reticulum's own traffic; two talking
+at once (full duplex) would need 140% and collide. Codec2 1600 and 3200
+send bigger packets more often and need more than the whole channel; the
+codec stays at 700C for the call.
+
+Hardware test plan (two boards, Mac and iPhone, each on its own board):
+
+1. Call setup: time from Radio call to "established" on both ends, five
+   tries, with and without a known path.
+2. Mouth to ear: clap near one end, record both ends (a third phone's
+   video), measure the delay; expect about 1.5-2 s (400 ms frame, about
+   281 ms on air, the 1 s buffer).
+3. Loss: 2 minutes of counted speech each way; compare the strip's Tx
+   with the other end's Rx, and note Drop and Gaps.
+4. CSMA queue: with the debug firmware (`heltec32v4pa_urns_debug`,
+   `#DBG` lines over USB every 2 s), watch `hostq`, `qh` and `tx` while
+   one end talks 10 s at a time; the queue should drain between presses.
+5. Repeat 3-4 with both boards on SF7, 250 kHz, CR 4/5 (all devices
+   must share it).
+
+Open items:
+
+- The firmware widens its CSMA window as its own airtime grows
+  (`update_airtime()` and `update_csma_parameters()` in
+  `rnode-urns/RNode_Firmware/RNode_Firmware.ino`, about lines 2219 and
+  3784-3800): at 70% airtime a talker's board backs off further and
+  further, so packets queue up during a long press. Needs measuring
+  (test 4), maybe a voice exception in the firmware.
+- Two 700C frames per packet would halve the per-packet overhead (one
+  header and MAC for 800 ms of speech); rsLXST sends one frame per packet
+  (`LxstMediaEgress::PYTHON_COMPATIBLE` in `rsLXST/crates/lxst-rns`), so it
+  needs an rsLXST change, and the other end must accept it.
+- On Apple, Bluetooth to the board writes 20 bytes at a time, each
+  acknowledged (`ble_write_chunk_size` and `ble_write_type` in
+  `rsReticulum/crates/rns-interface/src/ble_rnode.rs`): six round trips
+  per 116-byte packet. Unmeasured whether that keeps up at one packet per
+  400 ms.
+- A radio preset for voice (250 kHz, CR 4/5) would cut airtime to 29%,
+  at a shorter range; not added.
+- Duty cycle: the boards' 868.825 MHz lies in the EU sub-band
+  868.7-869.2 MHz, which as commonly summarized from ETSI EN 300 220
+  allows 25 mW and a 0.1% duty cycle unless the device listens before
+  talking with adaptive frequency agility. A call at 70% airtime would be
+  far over 0.1%. Unverified: check the rules that apply before long calls.
+- Android's AudioTrack holds 220 ms; a 400 ms Codec2 packet is written in
+  parts. Unmeasured on a device.
 
 ## Checks
 
