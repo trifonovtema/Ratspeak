@@ -260,8 +260,15 @@
             _busy = false;
             adoptActive(result && result.active);
             var parts = [];
-            if (result && result.sent === 0 && _active) parts.push('Your SOS is waiting for a connection; it goes as soon as it can.');
-            else parts.push('SOS sent.');
+            if (result && result.sent === 0 && _active) {
+                // Nothing was queued: say so. Each location update carries
+                // the alarm too, so it still goes with the next one that can.
+                parts.push('Your SOS is on, but the alarm didn\'t go out yet.');
+                if (result.unsent_reason) parts.push(String(result.unsent_reason));
+                parts.push('Your contacts get it with your next location update that can be sent.');
+            } else {
+                parts.push('SOS sent.');
+            }
             if (result && result.located === false) parts.push('Your location goes as soon as this device finds it.');
             if (result && result.map_enabled === false) parts.push('The Map is off, but your SOS shares your location until you tap I\'m safe.');
             toast(parts.join(' '), result && result.sent === 0 ? 'toast-warning' : 'toast-success', 6000);
@@ -277,9 +284,15 @@
         RS.invoke('stop_sos').then(function(result) {
             _busy = false;
             adoptActive(null);
-            toast(result && result.sent ? 'Your emergency contacts will hear you\'re safe.' : 'SOS ended. Your contacts will hear you\'re safe once you\'re connected.', 'toast-success', 4000);
+            toast(result && result.sent ? 'Your emergency contacts will hear you\'re safe.' : 'SOS ended.', 'toast-success', 4000);
         }).catch(function(err) {
             _busy = false;
+            // Messaging is down: the SOS stays on (the bar too) so "I'm
+            // safe" can be tried again once it can reach the contacts.
+            if (err && err.code === 'lxmf_not_initialized') {
+                toast('Your SOS is still on: your contacts can\'t hear you\'re safe yet. ' + (err.message || '') + ' Then tap I\'m safe again.', 'toast-error', 5000);
+                return;
+            }
             failToast(err, 'Couldn\'t end your SOS.');
         });
     }

@@ -46,6 +46,7 @@ bar.safe = element();
 bar.querySelector = function(sel) { return sel === '#sos-bar-safe' ? bar.safe : bar.text; };
 var barAdded = false;
 var answers = {};
+var errors = {};
 var context = {
     window: {},
     RS: {
@@ -67,6 +68,7 @@ var context = {
         },
         invoke: function(cmd, args) {
             invoked.push({ cmd: cmd, args: args });
+            if (errors[cmd]) return Promise.reject(errors[cmd]);
             return answers[cmd] ? Promise.resolve(answers[cmd]) : new Promise(function() {});
         },
         listen: function(name, fn) { listeners[name] = fn; return Promise.resolve(function() {}); }
@@ -162,11 +164,33 @@ assert.strictEqual(RS.sos.since(at - 50 * 3600), '2 days');
     assert(holdButton.disabled, 'the button rests while an SOS is on');
     assert(!bar.hidden, 'the red bar shows');
     assert.strictEqual(bar.text.textContent, 'SOS active · just now');
+    // With messaging down "I'm safe" cannot reach anyone: the SOS and its
+    // bar stay, so it can be tried again.
+    errors.stop_sos = { code: 'lxmf_not_initialized', message: 'Messaging is stopped.' };
     bar.safe.handlers.click();
     assert(invoked.some(function(c) { return c.cmd === 'stop_sos'; }), "I'm safe ends it");
-    sos.adoptActive(null);
+    await flush();
+    assert(RS.sos.active(), 'the SOS stays on');
+    assert(!bar.hidden);
+    assert(toasts.some(function(t) { return t[0].includes('can\'t hear you\'re safe yet') && t[0].includes('Messaging is stopped.'); }));
+    delete errors.stop_sos;
+    answers.stop_sos = { ok: true, sent: 1 };
+    bar.safe.handlers.click();
+    await flush();
     assert(!RS.sos.active());
     assert(bar.hidden);
+    assert(toasts.some(function(t) { return t[0] === 'Your emergency contacts will hear you\'re safe.'; }));
+
+    // An alarm that could not go out says so, and why.
+    answers.start_sos = { ok: true, active: { started_at: at, contacts: ['a'.repeat(32)] }, sent: 0, located: true, map_enabled: true, unsent_reason: 'Messaging is stopped.' };
+    holdButton.handlers.pointerdown({ type: 'pointerdown', button: 0 });
+    runTimers(2000);
+    for (var j = 0; j < 5; j++) runTimers(1000);
+    await flush();
+    var unsent = toasts[toasts.length - 1];
+    assert(unsent[0].startsWith('Your SOS is on, but the alarm didn\'t go out yet. Messaging is stopped.'), unsent[0]);
+    assert.strictEqual(unsent[1], 'toast-warning');
+    sos.adoptActive(null);
 
     // A contact's SOS fills the screen once; its updates refresh it quietly.
     var bob = 'b'.repeat(32);

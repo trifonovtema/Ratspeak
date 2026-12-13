@@ -24,7 +24,7 @@ use crate::commands::location::{
     contact_hash, identity, location_db_error, map_enabled, publish_shares, unix_now,
 };
 use crate::commands::messaging::{
-    broadcast_conversations, record_lxmf_delivery_queued,
+    broadcast_conversations, messaging_unavailable_message, record_lxmf_delivery_queued,
     schedule_announce_after_user_send_from_origin, wait_while_messaging_starts,
 };
 use crate::commands::shared::hydrate_contact_identity_for_send;
@@ -341,6 +341,13 @@ async fn send_alarm(
     sent
 }
 
+/// Why nothing can be sent now, if messaging is not running: no manager
+/// means a message would be dropped, not queued.
+fn messaging_down(state: &AppState) -> Option<&'static str> {
+    let running = state.lxmf.lock().is_ok_and(|lxmf| lxmf.is_some());
+    (!running).then(|| messaging_unavailable_message(state))
+}
+
 fn emit_sos(state: &AppState, active: Option<&ActiveSos>) {
     state.emit_to_all(sos::SOS_EVENT, json!({ "active": active.map(active_json) }));
 }
@@ -407,6 +414,7 @@ async fn begin_sos_command(
         "sent": sent,
         "located": fix.is_some(),
         "map_enabled": map_on,
+        "unsent_reason": if sent == 0 { messaging_down(state) } else { None },
     }))
 }
 
@@ -462,6 +470,12 @@ async fn end_sos_command(state: &Arc<AppState>) -> AppResult<Value> {
         return Err(AppError::conflict(
             "Another identity has an SOS on. Switch to it to end it.",
         ));
+    }
+    // Ending clears the SOS before the word goes out: with messaging down
+    // the "I'm safe" would be lost and the contacts left with an alarm. The
+    // SOS stays on, so the person can try again.
+    if let Some(message) = messaging_down(state) {
+        return Err(AppError::lxmf_not_initialized(message));
     }
     let ended = active.clone();
     let stopped = db::spawn_db(state.db.clone(), move |p| end_sos(&p, &ended, now))
@@ -868,5 +882,27 @@ mod tests {
         assert!(refuse_share_change(&state, "other", &alice).await.is_ok());
         end_sos_command(&state).await.unwrap();
         assert!(refuse_share_change(&state, ME, &alice).await.is_ok());
+    }
+
+    // With messaging down nothing can go out: the SOS starts and says the
+    // alarm did not go, and "I'm safe" is refused with the SOS left on, so
+    // the contacts are not left with an alarm nobody ends.
+    #[tokio::test]
+    async fn with_messaging_down_the_sos_stays_on_until_safe_can_be_said() {
+        let (_dir, state, alice) = command_state();
+        let manager = state.lxmf.lock().unwrap().take();
+        let started = begin_sos_command(&state, None, None).await.unwrap();
+        assert_eq!(started["sent"], 0);
+        assert!(started["unsent_reason"].is_string());
+
+        let error = end_sos_command(&state).await.unwrap_err();
+        assert_eq!(error.code, "lxmf_not_initialized");
+        assert!(sos::load_active_sos(&state.db).is_some());
+
+        *state.lxmf.lock().unwrap() = manager;
+        let ended = end_sos_command(&state).await.unwrap();
+        assert_eq!(ended["sent"], 1);
+        assert_eq!(queued_to(&state, &alice).len(), 1);
+        assert_eq!(sos::load_active_sos(&state.db), None);
     }
 }

@@ -91,7 +91,7 @@ pub(crate) async fn wait_while_messaging_starts(state: &AppState) {
 }
 
 /// Why a send found no manager, in words for the user.
-fn messaging_unavailable_message(state: &AppState) -> &'static str {
+pub(crate) fn messaging_unavailable_message(state: &AppState) -> &'static str {
     if state.messaging_is_starting() {
         return "Messaging is still starting. Try again shortly.";
     }
