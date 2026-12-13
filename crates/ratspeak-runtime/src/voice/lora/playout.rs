@@ -13,10 +13,20 @@
 //! spurt), and each later packet goes to the speaker just before the one
 //! playing ends. If the buffer runs dry mid-spurt, it fills again first.
 //! A packet that arrives soon after the buffer ran dry counts as a gap: the
-//! peer was still talking but the radio fell behind (`radio_stats`).
-//! Opus calls pass through untouched. The buffer sits in front of the speaker
-//! on every platform: CPAL on macOS, iOS, Windows and Linux, the AudioTrack on
-//! Android.
+//! peer was still talking but the radio fell behind (`radio_stats`). The
+//! refill waits the full second again (or a second of speech), not less: a
+//! radio that fell behind once tends to stay behind for the rest of the
+//! spurt, and one longer wait beats a gap at every packet.
+//!
+//! The buffer holds at most [`PLAYOUT_MAX_MS`]: a peer sending faster than
+//! real time (a Radio call over TCP, a backlog flushed at once) drops its
+//! oldest speech, counted with the speaker's own drops, rather than growing
+//! memory and delay without end.
+//!
+//! The buffer sits in front of the speaker on every platform (CPAL on macOS,
+//! iOS, Windows and Linux, the AudioTrack on Android). It takes the profile
+//! from the frames themselves: a Codec2 frame lasts 200-400 ms, an Opus
+//! frame at most 120 ms, so Opus frames go to the speaker as they come.
 
 use super::*;
 use std::sync::atomic::AtomicU64;
@@ -33,10 +43,16 @@ const HANDOFF_LEAD: Duration = Duration::from_millis(100);
 /// A packet this soon after the buffer ran dry belongs to the same talk
 /// spurt: the speaker went quiet mid-sentence.
 const SPURT_BREAK: Duration = Duration::from_millis(1_500);
+/// The most speech held: three times what a spurt waits for.
+pub(super) const PLAYOUT_MAX_MS: u64 = 3 * CODEC2_PLAYOUT_PREBUFFER_MS;
+/// Frames at least this long are Codec2 (200, 320 or 400 ms); Opus frames
+/// last at most 120 ms.
+const CODEC2_MIN_FRAME: Duration = Duration::from_millis(160);
 
 /// The playout of the current call, for its diagnostics (`stats.rs`).
 static GAPS: AtomicU64 = AtomicU64::new(0);
 static BUFFERED_MS: AtomicU64 = AtomicU64::new(0);
+static DROPPED: AtomicU64 = AtomicU64::new(0);
 
 pub(super) fn gaps() -> u64 {
     GAPS.load(Ordering::Relaxed)
@@ -46,9 +62,14 @@ pub(super) fn buffered_ms() -> u64 {
     BUFFERED_MS.load(Ordering::Relaxed)
 }
 
+pub(super) fn dropped() -> u64 {
+    DROPPED.load(Ordering::Relaxed)
+}
+
 pub(super) fn reset_counters() {
     GAPS.store(0, Ordering::Relaxed);
     BUFFERED_MS.store(0, Ordering::Relaxed);
+    DROPPED.store(0, Ordering::Relaxed);
 }
 
 pub(super) struct Playout {
@@ -64,30 +85,36 @@ pub(super) struct Playout {
     dry_at: Option<Instant>,
     /// Times the speaker ran dry mid-spurt.
     gaps: u64,
+    /// Frames dropped, oldest first, beyond [`PLAYOUT_MAX_MS`].
+    dropped: u64,
 }
 
 impl Playout {
-    pub(super) fn new(profile: Profile) -> Self {
+    pub(super) fn new(sample_rate: u32) -> Self {
         Self {
             target: Duration::from_millis(CODEC2_PLAYOUT_PREBUFFER_MS),
-            sample_rate: profile.sample_rate_hz().max(1),
+            sample_rate: sample_rate.max(1),
             queue: VecDeque::new(),
             queued: Duration::ZERO,
             held_since: None,
             speaker_until: None,
             dry_at: None,
             gaps: 0,
+            dropped: 0,
         }
     }
 
-    fn duration(&self, frame: &RawAudioFrame) -> Duration {
-        Duration::from_secs_f64(frame.sample_frames() as f64 / f64::from(self.sample_rate))
-    }
-
     pub(super) fn push(&mut self, frame: RawAudioFrame, now: Instant) {
-        let length = self.duration(&frame);
+        let length = duration(&frame, self.sample_rate);
         self.queue.push_back((frame, length));
         self.queued += length;
+        while self.queued > Duration::from_millis(PLAYOUT_MAX_MS) {
+            let Some((_, oldest)) = self.queue.pop_front() else {
+                break;
+            };
+            self.queued = self.queued.saturating_sub(oldest);
+            self.dropped += 1;
+        }
         if self.speaker_until.is_none() && self.held_since.is_none() {
             self.held_since = Some(now);
             if self
@@ -152,29 +179,43 @@ impl Playout {
     }
 }
 
-/// Puts a Codec2 call's received frames through a [`Playout`]; Opus frames
-/// pass straight through.
+fn duration(frame: &RawAudioFrame, sample_rate: u32) -> Duration {
+    Duration::from_secs_f64(frame.sample_frames() as f64 / f64::from(sample_rate.max(1)))
+}
+
+/// Puts a Codec2 call's received frames (`sample_rate` Hz) through a
+/// [`Playout`]; Opus frames go to the speaker as they come.
 pub(in crate::voice) fn rebuffered(
     mut input: mpsc::Receiver<RawAudioFrame>,
-    profile: Profile,
+    sample_rate: u32,
 ) -> mpsc::Receiver<RawAudioFrame> {
-    if !ptt::constrained(profile) {
-        return input;
-    }
     let (output_tx, output) = mpsc::channel(AUDIO_SPEAKER_CHANNEL_DEPTH);
     tokio::spawn(async move {
-        let mut playout = Playout::new(profile);
-        let mut gaps = 0;
+        let mut playout: Option<Playout> = None;
+        let (mut gaps, mut dropped) = (0, 0);
         loop {
-            let wake = playout.wake_at();
+            let wake = playout.as_ref().and_then(Playout::wake_at);
             tokio::select! {
                 frame = input.recv() => match frame {
-                    Some(frame) => playout.push(frame, now()),
+                    Some(frame) => {
+                        if playout.is_none() && duration(&frame, sample_rate) < CODEC2_MIN_FRAME {
+                            if output_tx.send(frame).await.is_err() {
+                                return;
+                            }
+                            continue;
+                        }
+                        playout
+                            .get_or_insert_with(|| Playout::new(sample_rate))
+                            .push(frame, now());
+                    }
                     None => break,
                 },
                 () = sleep_until(wake) => {}
                 () = output_tx.closed() => break,
             }
+            let Some(playout) = playout.as_mut() else {
+                continue;
+            };
             for frame in playout.release(now()) {
                 if output_tx.send(frame).await.is_err() {
                     return;
@@ -183,7 +224,8 @@ pub(in crate::voice) fn rebuffered(
             let buffered_ms = playout.buffered(now()).as_millis() as u64;
             BUFFERED_MS.store(buffered_ms, Ordering::Relaxed);
             GAPS.fetch_add(playout.gaps - gaps, Ordering::Relaxed);
-            gaps = playout.gaps;
+            DROPPED.fetch_add(playout.dropped - dropped, Ordering::Relaxed);
+            (gaps, dropped) = (playout.gaps, playout.dropped);
             tracing::trace!(buffered_ms, "Codec2 playout");
         }
     });
@@ -207,6 +249,7 @@ mod tests {
     use super::*;
 
     const PROFILE: Profile = Profile::BandwidthUltraLow;
+    const RATE: u32 = 8_000;
 
     fn packet() -> RawAudioFrame {
         // 400 ms at 8 kHz.
@@ -220,7 +263,7 @@ mod tests {
     #[test]
     fn a_talk_spurt_waits_for_a_second_of_speech() {
         let t0 = Instant::now();
-        let mut playout = Playout::new(PROFILE);
+        let mut playout = Playout::new(RATE);
         playout.push(packet(), t0);
         assert!(playout.release(t0).is_empty(), "one packet is not enough");
         assert_eq!(playout.wake_at(), Some(t0 + ms(1_000)));
@@ -240,7 +283,7 @@ mod tests {
     #[test]
     fn a_short_spurt_plays_after_the_wait() {
         let t0 = Instant::now();
-        let mut playout = Playout::new(PROFILE);
+        let mut playout = Playout::new(RATE);
         playout.push(packet(), t0);
         assert!(playout.release(t0 + ms(999)).is_empty());
         assert_eq!(playout.release(t0 + ms(1_000)).len(), 1);
@@ -249,7 +292,7 @@ mod tests {
     #[test]
     fn a_late_packet_plays_without_a_gap_while_the_buffer_lasts() {
         let t0 = Instant::now();
-        let mut playout = Playout::new(PROFILE);
+        let mut playout = Playout::new(RATE);
         for i in 0..3 {
             playout.push(packet(), t0 + ms(i * 400));
         }
@@ -266,7 +309,7 @@ mod tests {
     #[test]
     fn a_dry_buffer_fills_again_before_playing() {
         let t0 = Instant::now();
-        let mut playout = Playout::new(PROFILE);
+        let mut playout = Playout::new(RATE);
         playout.push(packet(), t0);
         assert_eq!(playout.release(t0 + ms(1_000)).len(), 1);
         assert!(playout.release(t0 + ms(1_400)).is_empty());
@@ -280,24 +323,41 @@ mod tests {
         assert_eq!(playout.gaps, 1, "a new spurt is no gap");
     }
 
-    #[tokio::test]
+    #[test]
+    fn a_peer_faster_than_real_time_drops_its_oldest_speech() {
+        let t0 = Instant::now();
+        let mut playout = Playout::new(RATE);
+        // Twenty 400 ms packets at once: 8 s of speech.
+        for _ in 0..20 {
+            playout.push(packet(), t0);
+        }
+        // Seven packets fit in 3 s; the oldest thirteen are gone.
+        assert_eq!(playout.queued, ms(2_800), "held under the cap");
+        assert_eq!(playout.dropped, 13);
+        assert_eq!(playout.release(t0).len(), 1);
+        assert_eq!(playout.buffered(t0), ms(2_800));
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn opus_frames_pass_straight_through() {
         let (tx, rx) = mpsc::channel(4);
-        let mut out = rebuffered(rx, Profile::QualityHigh);
+        let mut out = rebuffered(rx, 48_000);
+        // 20 ms at 48 kHz.
         tx.send(RawAudioFrame::new(1, vec![0.0; 960]).unwrap())
             .await
             .unwrap();
-        assert!(out.try_recv().is_ok(), "no task in between");
+        let frame = tokio::time::timeout(ms(1), out.recv()).await;
+        assert!(matches!(frame, Ok(Some(_))), "no wait");
     }
 
-    #[tokio::test]
+    #[tokio::test(start_paused = true)]
     async fn codec2_frames_reach_the_speaker_after_the_buffer() {
         let (tx, rx) = mpsc::channel(4);
-        let mut out = rebuffered(rx, PROFILE);
+        let mut out = rebuffered(rx, RATE);
         tx.send(packet()).await.unwrap();
-        tokio::time::sleep(ms(800)).await;
+        tokio::time::sleep(ms(999)).await;
         assert!(out.try_recv().is_err(), "held");
-        let frame = tokio::time::timeout(ms(1_000), out.recv()).await;
+        let frame = tokio::time::timeout(ms(10), out.recv()).await;
         assert!(matches!(frame, Ok(Some(_))), "played after a second");
     }
 }

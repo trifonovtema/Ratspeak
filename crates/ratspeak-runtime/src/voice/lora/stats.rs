@@ -4,7 +4,8 @@
 //! they go to the log.
 //!
 //! - frames and packets sent, as LXST hands them to Reticulum;
-//! - frames received, and those the speaker had no room for ("dropped");
+//! - frames received, and those dropped: the speaker had no room for them,
+//!   or the playout buffer was full (a peer faster than real time);
 //! - gaps: times the speaker ran dry while the peer was still talking;
 //! - the speech buffered now, and the buffer a talk spurt waits for.
 
@@ -62,7 +63,7 @@ fn payload(stats: &CallStats, link: [u8; 16], profile: Profile) -> Value {
         "tx_frames": stats.tx_frames,
         "tx_packets": stats.tx_packets,
         "rx_frames": stats.rx_frames,
-        "rx_dropped": stats.rx_dropped,
+        "rx_dropped": stats.rx_dropped + playout::dropped(),
         "gaps": playout::gaps(),
         "buffered_ms": playout::buffered_ms(),
         "prebuffer_ms": playout::CODEC2_PLAYOUT_PREBUFFER_MS,
@@ -108,7 +109,7 @@ pub(in crate::voice) fn finish(link: [u8; 16]) {
             tx_frames = stats.tx_frames,
             tx_packets = stats.tx_packets,
             rx_frames = stats.rx_frames,
-            rx_dropped = stats.rx_dropped,
+            rx_dropped = stats.rx_dropped + playout::dropped(),
             gaps = playout::gaps(),
             "LXST call counters at the end"
         );

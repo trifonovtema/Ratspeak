@@ -2100,7 +2100,7 @@ impl VoiceAudioSession {
                 .is_some_and(|retry_at| now >= retry_at)
         {
             let host = cpal::default_host();
-            match start_speaker_side(&host, control_tx, self.profile).await {
+            match start_speaker_side(&host, control_tx, self.profile.sample_rate_hz()).await {
                 Ok((stream, sink_task)) => {
                     tracing::info!(
                         link_id = %crate::short_id(&hex::encode(self.link_id)),
@@ -2157,6 +2157,7 @@ impl VoiceAudioSession {
         self.speaker = false;
 
         let host = cpal::default_host();
+        let target_sample_rate = self.profile.sample_rate_hz();
         let mut restart_warnings = Vec::new();
 
         match start_microphone_side(
@@ -2180,7 +2181,7 @@ impl VoiceAudioSession {
             }
         }
 
-        match start_speaker_side(&host, control_tx, self.profile).await {
+        match start_speaker_side(&host, control_tx, target_sample_rate).await {
             Ok((stream, sink_task)) => {
                 self._output_stream = Some(stream);
                 self.sink_task = Some(sink_task);
@@ -2218,6 +2219,7 @@ impl VoiceAudioSession {
         let mut call_audio_session = PlatformCallAudioSession::start(link_id)?;
         let platform_audio_session = start_platform_voice_audio_session()?;
         let host = cpal::default_host();
+        let target_sample_rate = profile.sample_rate_hz();
 
         let mut warnings = Vec::new();
         let input_stream = match start_microphone_side(
@@ -2236,14 +2238,14 @@ impl VoiceAudioSession {
             }
         };
 
-        let (output_stream, sink_task) = match start_speaker_side(&host, control_tx, profile).await
-        {
-            Ok((stream, sink_task)) => (Some(stream), Some(sink_task)),
-            Err(message) => {
-                warnings.push(message);
-                (None, None)
-            }
-        };
+        let (output_stream, sink_task) =
+            match start_speaker_side(&host, control_tx, target_sample_rate).await {
+                Ok((stream, sink_task)) => (Some(stream), Some(sink_task)),
+                Err(message) => {
+                    warnings.push(message);
+                    (None, None)
+                }
+            };
 
         if input_stream.is_none() && output_stream.is_none() {
             let detail = if warnings.is_empty() {
@@ -2458,23 +2460,22 @@ fn open_microphone_config(
 async fn start_speaker_side(
     host: &cpal::Host,
     control_tx: mpsc::Sender<TelephonyControl>,
-    profile: Profile,
+    target_sample_rate: u32,
 ) -> VoiceResult<(VoiceOutputStream, JoinHandle<()>)> {
     #[cfg(target_os = "android")]
     {
         let _ = host;
-        return start_android_speaker_side(control_tx, profile).await;
+        return start_android_speaker_side(control_tx, target_sample_rate).await;
     }
 
     #[cfg(not(target_os = "android"))]
     {
-        let target_sample_rate = profile.sample_rate_hz();
         let output_device = host
             .default_output_device()
             .ok_or_else(|| "No default speaker is available".to_string())?;
         let output_config = select_output_config(&output_device, target_sample_rate)?;
         let (speaker_tx, speaker_rx) = mpsc::channel::<RawAudioFrame>(AUDIO_SPEAKER_CHANNEL_DEPTH);
-        let mut speaker_rx = lora::rebuffered(speaker_rx, profile); // This fork: Codec2 playout buffer.
+        let mut speaker_rx = lora::rebuffered(speaker_rx, target_sample_rate); // This fork: Codec2 playout buffer.
 
         let output_channels = usize::from(output_config.channels());
         let output_sample_rate = output_config.sample_rate().0;
@@ -2530,15 +2531,14 @@ async fn start_speaker_side(
 #[cfg(target_os = "android")]
 async fn start_android_speaker_side(
     control_tx: mpsc::Sender<TelephonyControl>,
-    profile: Profile,
+    target_sample_rate: u32,
 ) -> VoiceResult<(AndroidVoiceOutput, JoinHandle<()>)> {
-    let target_sample_rate = profile.sample_rate_hz();
     const ANDROID_OUTPUT_SAMPLE_RATE: u32 = 48_000;
     const ANDROID_OUTPUT_CHANNELS: usize = 1;
 
     android_voice_audio::start(ANDROID_OUTPUT_SAMPLE_RATE, ANDROID_OUTPUT_CHANNELS)?;
     let (speaker_tx, speaker_rx) = mpsc::channel::<RawAudioFrame>(AUDIO_SPEAKER_CHANNEL_DEPTH);
-    let mut speaker_rx = lora::rebuffered(speaker_rx, profile); // This fork: Codec2 playout buffer.
+    let mut speaker_rx = lora::rebuffered(speaker_rx, target_sample_rate); // This fork: Codec2 playout buffer.
 
     let sink_task = tokio::task::spawn_blocking(move || {
         let mut fade_samples_remaining =
