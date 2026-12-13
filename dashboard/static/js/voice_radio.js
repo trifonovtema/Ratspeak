@@ -3,6 +3,12 @@
 // push-to-talk, which fits a LoRa channel, and stays there. The callee
 // follows the caller. The call strip and the incoming-call sheet say so.
 //
+// Push-to-talk is half-duplex: while the peer's speech arrives the talk
+// button says "Peer is talking" and waits. A press shows the
+// seconds left of its 10 s limit, Space works as the talk button on a
+// keyboard, and talking or hearing starting and stopping is marked on the
+// strip (and by a haptic, when haptics are on).
+//
 // lxmf.js calls RS.voiceRadio at lines marked "This fork": noteUpdate() with
 // every voice_call_update, decorate() for each call strip, decorateIncoming()
 // for the incoming-call sheet, syncCallButton() for the chat header's Call,
@@ -23,6 +29,20 @@
 
     // The contact a Radio call is being dialled to, until LXST names its codec.
     var _radioDial = null;
+
+    // The peer counts as talking this long after its last packet: a packet
+    // is 400 ms of speech and plays up to a second after it arrives
+    // (crates/ratspeak-runtime/src/voice/lora/playout.rs).
+    var RX_HOLD_MS = 1600;
+    // rsLXST's capture gate ends a press after 10 s (lxmf.js _voiceStartTalk).
+    var TALK_LIMIT_MS = 10000;
+    var _rxLink = null;
+    var _rxUntil = 0;
+    var _rxTimer = null;
+    var _wasReceiving = false;
+    var _wasTalking = false;
+    var _talkTimer = null;
+    var _spaceHeld = false;
 
     function _esc(v) {
         return String(v).replace(/[&<>"']/g, function(c) {
@@ -57,6 +77,73 @@
         if (!hash || typeof _voiceStartCall !== 'function') return Promise.resolve();
         _radioDial = hash;
         return _voiceStartCall(hash, true);
+    }
+
+    function _now() { return Date.now(); }
+    function _render() { if (typeof renderVoiceUi === 'function') renderVoiceUi(); }
+    function _held() { return typeof _voiceTalkHeld !== 'undefined' ? _voiceTalkHeld : null; }
+    function _active() { return typeof lxstVoiceState === 'object' && lxstVoiceState ? lxstVoiceState.active : null; }
+    function _haptic(name) { if (typeof haptic === 'function') haptic(name); }
+
+    function _pttCall(call) {
+        return !!(call && call.push_to_talk && call.status === 'established' && call.link_id);
+    }
+
+    // The peer's speech is arriving (or still playing) on this push-to-talk call.
+    function receiving() {
+        var active = _active();
+        return !!(_pttCall(active) && _rxLink === active.link_id && _now() < _rxUntil);
+    }
+
+    // Seconds left of the current press's 10 s, or null when not talking.
+    function talkSecondsLeft(held, now) {
+        if (!held || !held.born) return null;
+        return Math.max(0, Math.ceil((TALK_LIMIT_MS - ((now || _now()) - held.born)) / 1000));
+    }
+
+    function _noteReceived(data) {
+        var active = _active();
+        if (!_pttCall(active) || data.link_id !== active.link_id || !(data.frames > 0)) return;
+        _rxLink = data.link_id;
+        _rxUntil = _now() + RX_HOLD_MS;
+        clearTimeout(_rxTimer);
+        _rxTimer = setTimeout(_render, RX_HOLD_MS + 20);
+    }
+
+    // A short flash of the strip when talking or hearing starts or stops.
+    function _flash(surface) {
+        surface.classList.toggle('is-radio-cue', true);
+        clearTimeout(surface._voiceRadioCueTimer);
+        surface._voiceRadioCueTimer = setTimeout(function() {
+            surface.classList.toggle('is-radio-cue', false);
+        }, 320);
+    }
+
+    function _syncTalkTimer(talking) {
+        if (talking && !_talkTimer) _talkTimer = setInterval(_render, 250);
+        if (!talking && _talkTimer) { clearInterval(_talkTimer); _talkTimer = null; }
+    }
+
+    function _decoratePtt(surface, controls, call) {
+        var ptt = controls && controls.querySelector('.lxst-call-ptt');
+        var held = _held();
+        var talking = !!(held && call && held.link === call.link_id);
+        var hearing = receiving();
+        surface.classList.toggle('is-transmitting', talking);
+        surface.classList.toggle('is-receiving', hearing && !talking);
+        if (ptt && _pttCall(call)) {
+            if (talking) {
+                ptt.textContent = 'Talking · ' + talkSecondsLeft(held) + ' s left';
+                ptt.title = 'Release to stop; a press lasts up to 10 seconds';
+            } else if (hearing) {
+                ptt.textContent = 'Peer is talking';
+                ptt.disabled = true;
+                ptt.title = 'Push-to-talk is one way at a time: wait for the peer to finish';
+            } else {
+                ptt.title = 'Hold to talk (or hold Space), up to 10 seconds';
+            }
+        }
+        return { talking: talking, hearing: hearing };
     }
 
     function _child(parent, className, tag) {
@@ -134,6 +221,17 @@
         codec.textContent = label;
         codec.hidden = !label;
         surface.classList.toggle('is-radio', !!label);
+        var state = _decoratePtt(surface, controls, call);
+        var was = surface._voiceRadioWas || { talking: false, hearing: false };
+        if (state.talking !== was.talking || state.hearing !== was.hearing) _flash(surface);
+        surface._voiceRadioWas = state;
+        // One haptic per change, however many strips show it.
+        if (state.talking !== _wasTalking || state.hearing !== _wasReceiving) {
+            _haptic(state.talking || state.hearing ? 'light' : 'selection');
+        }
+        _wasTalking = state.talking;
+        _wasReceiving = state.hearing;
+        _syncTalkTimer(state.talking);
     }
 
     // The incoming-call sheet says a Radio call is one.
@@ -148,7 +246,46 @@
 
     function noteUpdate(data) {
         if (!data || typeof data !== 'object') return;
-        if (data.type === 'terminated' || data.type === 'outgoing_failed') _radioDial = null;
+        if (data.type === 'speaker_frames') _noteReceived(data);
+        if (data.type === 'terminated' || data.type === 'outgoing_failed') {
+            _radioDial = null;
+            _rxLink = null;
+            _rxUntil = 0;
+        }
+    }
+
+    function _editable(target) {
+        if (!target) return false;
+        var tag = String(target.tagName || '').toLowerCase();
+        return tag === 'input' || tag === 'textarea' || tag === 'select' || !!target.isContentEditable;
+    }
+
+    // Space is the talk button on a keyboard, unless typing somewhere.
+    function _spaceTalks(e) {
+        if (e.key !== ' ' && e.code !== 'Space') return false;
+        if (e.ctrlKey || e.metaKey || e.altKey) return false;
+        if (_editable(e.target) || (e.target && e.target.closest && e.target.closest('.lxst-call-ptt'))) return false;
+        return _pttCall(_active());
+    }
+
+    function onKeyDown(e) {
+        if (!_spaceTalks(e)) return;
+        e.preventDefault();
+        if (e.repeat || _spaceHeld) return;
+        _spaceHeld = true;
+        if (typeof _voiceStartTalk === 'function') _voiceStartTalk();
+    }
+
+    function onKeyUp(e) {
+        if (!_spaceHeld || (e.key !== ' ' && e.code !== 'Space')) return;
+        e.preventDefault();
+        _spaceHeld = false;
+        if (typeof _voiceStopTalk === 'function') _voiceStopTalk();
+    }
+
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', onKeyDown);
+        document.addEventListener('keyup', onKeyUp);
     }
 
     window.RS.voiceRadio = {
@@ -161,6 +298,10 @@
         wireActionButton: wireActionButton,
         decorate: decorate,
         decorateIncoming: decorateIncoming,
-        noteUpdate: noteUpdate
+        noteUpdate: noteUpdate,
+        receiving: receiving,
+        talkSecondsLeft: talkSecondsLeft,
+        onKeyDown: onKeyDown,
+        onKeyUp: onKeyUp
     };
 })();

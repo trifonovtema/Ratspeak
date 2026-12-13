@@ -919,6 +919,7 @@ function _voiceStopTalk() {
 function _voiceStartTalk() {
     var active = lxstVoiceState.active;
     if (_voiceTalkHeld || !active || !active.push_to_talk || active.status !== 'established' || !lxstVoiceState.audioMicrophone) return;
+    if (window.RS && RS.voiceRadio && RS.voiceRadio.receiving()) return; // This fork: one way at a time (voice_radio.js).
     // A reloaded webview must advance the still-running native call's input
     // serial. Restarting at zero would leave every fresh press stale.
     if (Number.isSafeInteger(active.ptt_input_serial) && active.ptt_input_serial >= 0) {

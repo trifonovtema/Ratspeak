@@ -3,6 +3,7 @@
 
 // Radio calls (voice_radio.js): a Radio call beside every Call starts the
 // call as Codec2 700C push-to-talk; the strip and the incoming sheet say so.
+// Push-to-talk is one way at a time, counts down its 10 s, and Space talks.
 
 var assert = require('assert');
 var fs = require('fs');
@@ -51,7 +52,21 @@ function element(tag) {
 
 var byId = {};
 var started = [];
+var talk = [];
+var haptics = [];
+var timers = [];
 var context = {
+    Date: Date,
+    setTimeout: function(fn, ms) { timers.push({ fn: fn, ms: ms }); return timers.length; },
+    clearTimeout: function() {},
+    setInterval: function(fn, ms) { timers.push({ fn: fn, ms: ms, repeat: true }); return timers.length; },
+    clearInterval: function() {},
+    haptic: function(name) { haptics.push(name); },
+    renderVoiceUi: function() {},
+    lxstVoiceState: { active: null },
+    _voiceTalkHeld: null,
+    _voiceStartTalk: function() { talk.push('start'); },
+    _voiceStopTalk: function() { talk.push('stop'); },
     lxmfActiveContact: null,
     _voiceStartCall: function(hash, radio) { started.push([hash, radio]); return Promise.resolve(); },
     _voiceActionState: function(hash) { return { available: true, disabled: false, label: hash === 'busy' ? 'Hang up' : 'Call' }; },
@@ -62,8 +77,10 @@ var context = {
             Object.defineProperty(el, 'id', { set: function(v) { byId[v] = el; }, get: function() { return Object.keys(byId).find(function(k) { return byId[k] === el; }) || ''; } });
             return el;
         },
-        getElementById: function(id) { return byId[id] || null; }
+        getElementById: function(id) { return byId[id] || null; },
+        addEventListener: function(name, fn) { (context.docListeners[name] = context.docListeners[name] || []).push(fn); }
     },
+    docListeners: {},
     RS: {}
 };
 context.window = context;
@@ -88,7 +105,8 @@ function strip() {
         'RS.voiceRadio.actionButtonHtml(id, hash) : \'\'); // This fork',
         'RS.voiceRadio.wireActionButton(id, beforeAction); // This fork',
         'RS.voiceRadio.decorateIncoming(sheet, incoming); // This fork',
-        "RS.invoke(radio ? 'voice_radio_call' : 'voice_call', { args: { hash: hash } })"
+        "RS.invoke(radio ? 'voice_radio_call' : 'voice_call', { args: { hash: hash } })",
+        'if (window.RS && RS.voiceRadio && RS.voiceRadio.receiving()) return; // This fork'
     ].forEach(function(hook) { assert(lxmf.indexOf(hook) !== -1, hook); });
     assert(index.indexOf('/static/js/voice_radio.js?v=ui-20260924-4') !== -1);
 
@@ -155,6 +173,57 @@ function strip() {
     radio.decorateIncoming(sheet, { status: 'ringing', profile: 'quality_high' });
     assert.strictEqual(title.textContent, 'Incoming call');
     assert.strictEqual(label.textContent, 'Ringing');
+
+    // Push-to-talk: the peer's packets make it their turn.
+    var link = '22'.repeat(16);
+    var call = { link_id: link, role: 'outgoing', status: 'established', profile: 'bandwidth_ultra_low', push_to_talk: true };
+    context.lxstVoiceState.active = call;
+    var p = strip();
+    var controls = element('div');
+    var ptt = element('button'); ptt.className = 'lxst-call-action lxst-call-ptt'; ptt.textContent = 'Hold to talk';
+    controls.appendChild(ptt);
+    radio.decorate(p.surface, controls, call);
+    assert(!ptt.disabled && !radio.receiving());
+    radio.noteUpdate({ type: 'speaker_frames', link_id: '33'.repeat(16), frames: 1, dropped: 0 });
+    assert(!radio.receiving(), 'another call\'s packets do not count');
+    radio.noteUpdate({ type: 'speaker_frames', link_id: link, frames: 1, dropped: 0 });
+    assert(radio.receiving());
+    radio.decorate(p.surface, controls, call);
+    assert(ptt.disabled && ptt.textContent === 'Peer is talking', 'one way at a time');
+    assert(p.surface.classList.contains('is-receiving') && p.surface.classList.contains('is-radio-cue'));
+    assert.strictEqual(haptics.length, 1, 'a cue when the peer starts');
+    assert(timers.some(function(t) { return t.ms === 1620; }), 'redrawn when their turn ends');
+
+    // Our press counts down its 10 seconds.
+    radio.noteUpdate({ type: 'terminated', link_id: 'ff'.repeat(16) });
+    assert(!radio.receiving());
+    ptt.disabled = false;
+    context._voiceTalkHeld = { link: link, born: Date.now() - 3200 };
+    radio.decorate(p.surface, controls, call);
+    assert.strictEqual(ptt.textContent, 'Talking · 7 s left');
+    assert(p.surface.classList.contains('is-transmitting') && !p.surface.classList.contains('is-receiving'));
+    assert(timers.some(function(t) { return t.repeat && t.ms === 250; }), 'the countdown ticks');
+    assert.strictEqual(haptics.length, 2, 'a cue when ours starts');
+    assert.strictEqual(radio.talkSecondsLeft({ born: 1000 }, 11500), 0);
+    assert.strictEqual(radio.talkSecondsLeft(null), null);
+    context._voiceTalkHeld = null;
+
+    // Space talks while held, unless typing.
+    function key(type, extra) {
+        var e = { key: ' ', code: 'Space', repeat: false, target: { tagName: 'BODY' }, prevented: false, preventDefault: function() { e.prevented = true; } };
+        Object.keys(extra || {}).forEach(function(k) { e[k] = extra[k]; });
+        context.docListeners[type].forEach(function(fn) { fn(e); });
+        return e;
+    }
+    assert(key('keydown').prevented);
+    key('keydown', { repeat: true });
+    key('keyup');
+    assert.strictEqual(talk.join(','), 'start,stop');
+    key('keydown', { target: { tagName: 'TEXTAREA' } });
+    key('keyup', { target: { tagName: 'TEXTAREA' } });
+    assert.strictEqual(talk.join(','), 'start,stop', 'typing a space is typing');
+    context.lxstVoiceState.active = { link_id: link, status: 'established', profile: 'quality_high', push_to_talk: false };
+    assert(!key('keydown').prevented, 'an Opus call leaves Space alone');
 
     console.log('Voice radio tests passed');
 })().catch(function(error) {
