@@ -45,9 +45,29 @@ firmware (see [Board firmware version](#board-firmware-version)):
 | `fork` | `github.com/trifonovtema/rsReticulum` | ours: branch `ratspeak-fork` = the commit upstream Ratspeak pinned plus our commits |
 
 `release/dependency-set.json` names the fork as rsReticulum's repository and
-pins a `ratspeak-fork` commit, so `make deps` fetches it from there. A fresh
-clone `make deps` makes has the fork as `origin`; add upstream with
-`git -C ../rsReticulum remote add upstream https://github.com/ratspeak/rsReticulum.git`.
+pins a `ratspeak-fork` commit, so `make deps` fetches it from there. Its
+`integrationTag` stays upstream's `ratspeak-v1.1.1`: upstream's
+`qualify-release` and `verify-integration-tags` workflows, which check that
+tag, are not run for the fork.
+
+A clone `make deps` makes has the fork as `origin` and no branch checked
+out. To work on it, set the remotes up as in the table and create the
+branch:
+
+```bash
+cd ../rsReticulum
+git remote rename origin fork
+git remote add origin https://github.com/ratspeak/rsReticulum.git
+git fetch fork && git fetch origin
+git switch -c ratspeak-fork fork/ratspeak-fork
+```
+
+The main checkout (`../Ratspeak`, `feature/location-telemetry`) builds
+against the same `../rsReticulum`. Until `feature/sos` is merged there, do
+not run `make deps` in it: it moves `../rsReticulum` back to upstream's
+`f6d0d69`, and app builds there and here silently lose the board firmware
+line (this checkout's runtime tests stop compiling). If it happened, run
+`make deps` here or `git -C ../rsReticulum switch ratspeak-fork`.
 
 The firmware fork for the
 boards (`RNode_Firmware_URNS`, guide in its `ratspeak/README.md`) lives
@@ -83,6 +103,7 @@ ratspeak/
 | Setup codes | servers, the Offline Inbox and options shared as a QR code, a `ratspeak://setup` link or text, reviewed before they apply | `dashboard/static/js/setup_code.js`, `src-tauri/src/setup_deep_link.rs` |
 | Radio defaults | a new LoRa radio starts on the boards' settings: region Europe at 868.825 MHz, the "Heltec V4 boards" preset (125 kHz, SF7, CR7, 14 dBm); upstream: Americas 915 MHz, Medium Fast | `crates/ratspeak-core/src/radio.rs`, `dashboard/static/js/modals.js` |
 | Announces | auto-announce every 20 minutes by default (upstream: 1 hour), with 20 minutes in the list | `crates/ratspeak-runtime/src/lib.rs`, `dashboard/static/js/settings.js` |
+| Board firmware | a LoRa radio's detail names the firmware of the board it talks to: `1.86-tema.1` for ours, `1.86` for others; needs our rsReticulum fork; see [Board firmware version](#board-firmware-version) | `crates/ratspeak-runtime/src/state.rs`, `dashboard/static/js/network_view.js`, `../rsReticulum` branch `ratspeak-fork` |
 | Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
@@ -184,7 +205,8 @@ A connected radio's detail (Network, the radio) shows **Board firmware
 (`radio_firmware()` in `crates/ratspeak-runtime/src/state.rs`). The key
 comes from `rns-interface`, which owns the link to the board, on our
 rsReticulum branch `ratspeak-fork`: its detect sequence (USB, TCP and
-Bluetooth alike) sends the 0xEF query right after `CMD_FW_VERSION`, and
+Bluetooth on macOS, iOS and Android alike) sends the 0xEF query right
+after `CMD_FW_VERSION`, every reply reaches the radio stats, and
 `RNodeRadioStats` keeps `1.86` from the `CMD_FW_VERSION` reply and
 replaces it with the 0xEF reply (1-32 printable ASCII bytes) when one
 comes. Each `CMD_FW_VERSION` reply starts over, so a board reflashed with
@@ -333,16 +355,16 @@ make deps && make check
 `--apply` stops at the first conflict. It compares the work branch with
 `upstream/main`, so after `git rebase --abort` it can simply run again.
 
-Our rsReticulum pin is in three lines that upstream changes whenever it
+Our rsReticulum pin is in four places that upstream changes whenever it
 moves its own pin: rsReticulum's `repository` and `commit` in
-`release/dependency-set.json` and `RATSPEAK_RSRETICULUM_REF` in
+`release/dependency-set.json`, and `RATSPEAK_RSRETICULUM_REF` in
 `.github/workflows/ci.yml` and `build-desktop.yml`. In a conflict there,
 take upstream's side for the other repositories and keep ours for
 rsReticulum; if upstream moved rsReticulum, note its new commit and rebase
 `ratspeak-fork` onto it:
 
 ```bash
-cd ../rsReticulum
+cd ../rsReticulum      # remotes and branch set up as in "Repositories and branches"
 git fetch origin && git fetch fork
 git switch ratspeak-fork && git merge --ff-only fork/ratspeak-fork
 NEW=<the rsReticulum commit upstream Ratspeak pins now>   # git -C ../Ratspeak show upstream/main:release/dependency-set.json
@@ -357,10 +379,15 @@ python3 tools/check-api-baseline.py && python3 tools/check-api-compatibility.py
 
 Then point Ratspeak at the new tip (`git -C ../rsReticulum rev-parse
 ratspeak-fork`): rsReticulum's `commit` in `release/dependency-set.json` and
-`RATSPEAK_RSRETICULUM_REF` in both workflows, in one commit,
-`deps: rsReticulum ratspeak-fork on upstream <short NEW>`; `make check`.
-After the review, push the branch and the tag:
-`git push --force-with-lease fork ratspeak-fork ratspeak-fork-<old short>`.
+`RATSPEAK_RSRETICULUM_REF` in both workflows, in one commit of their own,
+`build: pin rsReticulum <short tip> (ratspeak-fork on upstream <short NEW>)`;
+`make check`. After the review, push in this order, since Ratspeak's pin
+can only be fetched once the fork has it:
+
+1. rsReticulum first:
+   `git -C ../rsReticulum push --force-with-lease fork ratspeak-fork ratspeak-fork-<old short>`
+   (no tag and no force without a rebase: `git push fork ratspeak-fork`).
+2. Then Ratspeak (and the firmware, which does not depend on either).
 `ratspeak-fork` holds our commits only, one per change, in upstream's
 commit style, so the rebase stays small. Changes useful upstream are worth
 offering there.

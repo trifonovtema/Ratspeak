@@ -20,8 +20,14 @@ build and install it on every platform, and how it runs over LoRa.
   rsReticulum's own commit style, with its checks (docs/fork/README.md,
   Keeping up with upstream); then pin the new commit in
   `release/dependency-set.json` and `RATSPEAK_RSRETICULUM_REF` in
-  `.github/workflows/ci.yml` and `build-desktop.yml` together. The main
-  checkout (`../Ratspeak`) builds against the same directory.
+  `.github/workflows/ci.yml` and `build-desktop.yml` together, in a commit
+  of their own. Push `ratspeak-fork` to the fork first, then Ratspeak: the
+  pin cannot be fetched before.
+- The main checkout (`../Ratspeak`) builds against the same
+  `../rsReticulum`. Until `feature/sos` is merged into its branch, do not
+  run `make deps` there: it moves `../rsReticulum` to upstream's `f6d0d69`
+  and app builds silently lose the board firmware line. If it happened, run
+  `make deps` here or `git -C ../rsReticulum switch ratspeak-fork`.
 - The Heltec V4 firmware is a separate fork in `../rnode-urns` with its own
   AGENTS.md.
 
