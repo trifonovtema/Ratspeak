@@ -11,8 +11,14 @@
 //!   The callee follows the caller's profile, and `ptt::sync` keeps the call
 //!   there: it never adapts up to Opus. An ordinary Call stays Opus with
 //!   upstream's adaptation.
+//! - Codec2 playback waits for about a second of speech before a talk spurt
+//!   plays (`playout.rs`), so late LoRa packets do not cut it up.
 
 use super::*;
+
+mod playout;
+
+pub(super) use playout::rebuffered;
 
 /// Codec2 700C, 400 ms per packet: the profile of a Radio call.
 const RADIO_PROFILE: Profile = Profile::BandwidthUltraLow;
