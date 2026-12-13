@@ -27,6 +27,8 @@ APP_ID=${APP_ID:-dev.$(id -un | tr -c 'A-Za-z0-9\n' -).ratspeak}
 APP_NAME=${APP_NAME:-Tema Ratspeak}
 RATSPEAK_DISPLAY_VERSION=$(bash "$REPO/fork/version.sh")
 export RATSPEAK_DISPLAY_VERSION
+# No home-folder paths (and so no user name) in the binaries.
+. "$REPO/fork/remap-paths.sh"
 
 cd "$APP_DIR"
 bash ../dashboard/build-css.sh
