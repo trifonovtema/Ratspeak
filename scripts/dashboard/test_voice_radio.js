@@ -29,6 +29,8 @@ function element(tag) {
         },
         addEventListener: function(name, fn) { el.handlers[name] = fn; },
         setAttribute: function(name, value) { el.attrs[name] = String(value); },
+        removeAttribute: function(name) { delete el.attrs[name]; },
+        getAttribute: function(name) { return name in el.attrs ? el.attrs[name] : null; },
         querySelector: function(sel) {
             var cls = sel.replace(/^\./, '');
             var found = null;
@@ -65,7 +67,7 @@ var context = {
     clearInterval: function() {},
     haptic: function(name) { haptics.push(name); },
     renderVoiceUi: function() {},
-    lxstVoiceState: { active: null },
+    lxstVoiceState: { active: null, lastDialHash: null },
     _voiceTalkHeld: null,
     _voiceStartTalk: function() { talk.push('start'); },
     _voiceStopTalk: function() { talk.push('stop'); },
@@ -195,10 +197,13 @@ function strip() {
     radio.noteUpdate({ type: 'speaker_frames', link_id: link, frames: 1, dropped: 0 });
     assert(radio.receiving());
     radio.decorate(p.surface, controls, call);
-    assert(ptt.disabled && ptt.textContent === 'Peer is talking', 'one way at a time');
+    assert.strictEqual(ptt.textContent, 'Peer is talking', 'one way at a time');
+    assert(!ptt.disabled && ptt.getAttribute('aria-disabled') === 'true', 'aria-disabled keeps the focus');
     assert(p.surface.classList.contains('is-receiving') && p.surface.classList.contains('is-radio-cue'));
     assert.strictEqual(haptics.length, 1, 'a cue when the peer starts');
-    assert(timers.some(function(t) { return t.ms === 1620; }), 'redrawn when their turn ends');
+    assert.strictEqual(byId['lxst-radio-announcer'].textContent, 'Peer is talking');
+    assert.strictEqual(byId['lxst-radio-announcer'].attrs['aria-live'], 'polite');
+    assert(timers.some(function(t) { return t.ms === 2520; }), 'redrawn when their turn ends');
 
     // The diagnostics line follows radio_stats for this call only.
     var main = element('div');
@@ -218,13 +223,24 @@ function strip() {
     assert(!radio.receiving());
     radio.decorate(p.surface, controls, call);
     assert(diag.hidden, 'counters end with the call');
-    ptt.disabled = false;
+    assert.strictEqual(ptt.getAttribute('aria-disabled'), null);
+    assert.strictEqual(byId['lxst-radio-announcer'].textContent, 'You can talk');
     context._voiceTalkHeld = { link: link, born: Date.now() - 3200 };
     radio.decorate(p.surface, controls, call);
     assert.strictEqual(ptt.textContent, 'Talking · 7 s left');
     assert(p.surface.classList.contains('is-transmitting') && !p.surface.classList.contains('is-receiving'));
-    assert(timers.some(function(t) { return t.repeat && t.ms === 250; }), 'the countdown ticks');
+    assert(timers.some(function(t) { return t.repeat && t.ms === 1000; }), 'the countdown ticks once a second');
+    assert(!timers.some(function(t) { return t.repeat && t.ms < 1000; }));
     assert.strictEqual(haptics.length, 3, 'a cue when theirs ends and when ours starts');
+
+    // Both pressed: the peer's speech arrives while we talk.
+    radio.noteUpdate({ type: 'speaker_frames', link_id: link, frames: 1, dropped: 0 });
+    radio.decorate(p.surface, controls, call);
+    assert.strictEqual(ptt.textContent, 'Both talking — release');
+    assert(p.surface.classList.contains('is-collision') && !p.surface.classList.contains('is-transmitting'));
+    assert.strictEqual(haptics[haptics.length - 1], 'error');
+    assert.strictEqual(byId['lxst-radio-announcer'].textContent, 'Both talking — release');
+    radio.noteUpdate({ type: 'terminated', link_id: 'ff'.repeat(16) });
     assert.strictEqual(radio.talkSecondsLeft({ born: 1000 }, 11500), 0);
     assert.strictEqual(radio.talkSecondsLeft(null), null);
     context._voiceTalkHeld = null;
@@ -256,6 +272,14 @@ function strip() {
     key('keyup', { target: body });
     context.lxstVoiceState.active = { link_id: link, status: 'established', profile: 'quality_high', push_to_talk: false };
     assert(!key('keydown').prevented, 'an Opus call leaves Space alone');
+
+    // A Radio call that could not start forgets its dial.
+    context.lxstVoiceState.active = null;
+    context.lxstVoiceState.lastDialHash = null;
+    await radio.startRadioCall('ef'.repeat(16));
+    var dialStrip = strip();
+    radio.decorate(dialStrip.surface, null, { role: 'outgoing', status: 'calling', requested_hash: 'ef'.repeat(16) });
+    assert.strictEqual(dialStrip.meta.querySelector('.lxst-radio-codec').textContent, '', 'no stale "Radio call"');
 
     console.log('Voice radio tests passed');
 })().catch(function(error) {

@@ -379,21 +379,38 @@ What the fork changes:
   push-to-talk". Command `voice_radio_call` (same arguments as
   `voice_call`).
 - **Push-to-talk.** One way at a time: while the peer's speech arrives
-  the talk button says "Peer is talking" and waits. A press counts down
-  its 10 s ("Talking · 7 s left"). A ring round the call's avatar shows
-  who talks; it flashes as talking or hearing starts and stops (with a
-  haptic, when haptics are on). Holding Space talks on a keyboard.
+  (and 2.5 s after its last packet: packets come up to 1.5 s apart and
+  play up to 1 s later) the talk button says "Peer is talking" and waits.
+  A press counts down its 10 s ("Talking · 7 s left"). A ring round the
+  call's avatar shows who talks; it flashes as talking or hearing starts
+  and stops (with a haptic, when haptics are on), and screen readers
+  hear "Peer is talking" / "You can talk". Holding Space talks on a
+  keyboard while nothing focused (a text field, a button, a link) uses
+  Space.
+- **Both pressing.** The wait above is local: our first packet reaches
+  the peer 0.7-1.5 s after a press (a 400 ms frame, then about 281 ms on
+  air plus CSMA), so both can press within that window and talk over
+  each other; their packets also collide on air. Nothing on the wire
+  stops it. When the peer's speech arrives while we talk, the button
+  turns red and says "Both talking — release" (with an error haptic and
+  an announcement), so one of the two lets go.
 - **Playout buffer.** A Codec2 talk spurt plays once 1 s of speech has
   arrived (or 1 s after its first packet), then each packet goes to the
-  speaker just before the last one ends; a dry buffer fills again. Opus
-  keeps its 120 ms. It sits in front of the speaker on every platform
+  speaker just before the last one ends. A buffer that runs dry waits the
+  full second again (or a second of speech) before playing on, by design:
+  a radio that fell behind once tends to stay behind for the spurt, and
+  one longer pause beats a gap at every packet. It holds at most 3 s; a
+  peer sending faster than real time (a Radio call over TCP) loses its
+  oldest speech, counted in "Drop". It tells Codec2 frames (200-400 ms)
+  from Opus frames (at most 120 ms) by their length; Opus keeps its
+  120 ms. It sits in front of the speaker on every platform
   (CPAL on macOS and iOS, the AudioTrack on Android):
   `voice/lora/playout.rs`, `CODEC2_PLAYOUT_PREBUFFER_MS`.
 - **Diagnostics.** An established Codec2 call shows, every 1.5 s,
   "Tx 24 · Rx 31 · Drop 0 · Gaps 1 · Buf 0.6/1.0 s": frames sent and
-  received, received frames the speaker had no room for, times playback
-  ran dry while the peer talked, and speech buffered against the 1 s
-  target: `voice_call_update` of type
+  received, received frames dropped (no room at the speaker, or past the
+  3 s buffer), times playback ran dry while the peer talked, and speech
+  buffered against the 1 s target: `voice_call_update` of type
   `radio_stats`. The counters go to the debug log on each refresh and to
   the info log when the call ends ("LXST call counters at the end").
 - **Voice message format.** A selector before the record button: Auto

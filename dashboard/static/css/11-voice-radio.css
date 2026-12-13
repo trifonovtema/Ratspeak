@@ -7,11 +7,13 @@
 .person-actions:has(> .lxst-radio-call-pair) { flex-wrap: wrap; }
 .person-sheet .person-actions .lxst-radio-call-pair { flex-basis: 100%; }
 
-/* Push-to-talk, one way at a time: a ring round the avatar while either side talks, and a short flash when that changes. */
+/* Push-to-talk, one way at a time: a ring round the avatar while either side talks (red when both do), and a short flash when that changes. */
 .lxst-call-strip.is-receiving .lxst-call-strip-indicator { box-shadow: 0 0 0 3px var(--status-info); }
 .lxst-call-strip.is-transmitting .lxst-call-strip-indicator { box-shadow: 0 0 0 3px var(--status-online); }
 .lxst-call-strip.is-radio-cue .lxst-call-strip-indicator { transform: scale(1.08); transition: transform .16s ease-out; }
-.lxst-call-strip.is-receiving .lxst-call-ptt:disabled { opacity: 1; cursor: default; color: var(--status-info-fg); border-color: var(--status-info); }
+.lxst-call-strip.is-receiving .lxst-call-ptt[aria-disabled="true"] { cursor: default; color: var(--status-info-fg); border-color: var(--status-info); }
+.lxst-call-strip.is-collision .lxst-call-strip-indicator { box-shadow: 0 0 0 3px var(--status-error); }
+.lxst-call-strip.is-collision .lxst-call-ptt { color: var(--status-error-fg); border-color: var(--status-error); background: var(--status-error-bg); }
 @media (prefers-reduced-motion: reduce) {
     .lxst-call-strip.is-radio-cue .lxst-call-strip-indicator { transform: none; }
 }

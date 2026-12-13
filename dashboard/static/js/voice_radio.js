@@ -4,7 +4,11 @@
 // follows the caller. The call strip and the incoming-call sheet say so.
 //
 // Push-to-talk is half-duplex: while the peer's speech arrives the talk
-// button says "Peer is talking" and waits. A press shows the
+// button says "Peer is talking" and waits. That guard is only local: our
+// first packet reaches the peer 0.7-1.5 s after a press, so both can press
+// at once; when the peer's speech arrives while we talk, the button says
+// "Both talking — release". Screen readers hear "Peer is talking" / "You
+// can talk" as the turn changes. A press shows the
 // seconds left of its 10 s limit, Space works as the talk button on a
 // keyboard, and talking or hearing starting and stopping is marked on the
 // strip (and by a haptic, when haptics are on).
@@ -33,10 +37,10 @@
     // The contact a Radio call is being dialled to, until LXST names its codec.
     var _radioDial = null;
 
-    // The peer counts as talking this long after its last packet: a packet
-    // is 400 ms of speech and plays up to a second after it arrives
-    // (crates/ratspeak-runtime/src/voice/lora/playout.rs).
-    var RX_HOLD_MS = 1600;
+    // The peer counts as talking this long after its last packet: packets
+    // arrive up to 1.5 s apart over LoRa, and each plays up to a second
+    // after it arrives (crates/ratspeak-runtime/src/voice/lora/playout.rs).
+    var RX_HOLD_MS = 2500;
     // rsLXST's capture gate ends a press after 10 s (lxmf.js _voiceStartTalk).
     var TALK_LIMIT_MS = 10000;
     var _rxLink = null;
@@ -81,14 +85,38 @@
     function startRadioCall(hash) {
         if (!hash || typeof _voiceStartCall !== 'function') return Promise.resolve();
         _radioDial = hash;
-        return _voiceStartCall(hash, true);
+        return Promise.resolve(_voiceStartCall(hash, true)).then(function() {
+            // A call that could not start leaves no call and no dial behind.
+            var state = typeof lxstVoiceState === 'object' && lxstVoiceState;
+            if (_radioDial === hash && state && !state.active && !state.lastDialHash) _radioDial = null;
+        });
     }
 
     function _now() { return Date.now(); }
     function _render() { if (typeof renderVoiceUi === 'function') renderVoiceUi(); }
     function _held() { return typeof _voiceTalkHeld !== 'undefined' ? _voiceTalkHeld : null; }
     function _active() { return typeof lxstVoiceState === 'object' && lxstVoiceState ? lxstVoiceState.active : null; }
-    function _haptic(name) { if (typeof haptic === 'function') haptic(name); }
+    function _haptic(name) {
+        if (typeof _voiceHaptic === 'function') _voiceHaptic(name);
+        else if (typeof haptic === 'function') haptic(name);
+    }
+
+    // One polite live region for the turn changes, not the countdown.
+    var _announced = '';
+    function _announce(text) {
+        if (text === _announced || typeof document === 'undefined' || !document.body) return;
+        _announced = text;
+        var region = document.getElementById('lxst-radio-announcer');
+        if (!region) {
+            region = document.createElement('span');
+            region.id = 'lxst-radio-announcer';
+            region.className = 'ui-sr';
+            region.setAttribute('role', 'status');
+            region.setAttribute('aria-live', 'polite');
+            document.body.appendChild(region);
+        }
+        region.textContent = text;
+    }
 
     function _pttCall(call) {
         return !!(call && call.push_to_talk && call.status === 'established' && call.link_id);
@@ -124,8 +152,9 @@
         }, 320);
     }
 
+    // The countdown changes once a second.
     function _syncTalkTimer(talking) {
-        if (talking && !_talkTimer) _talkTimer = setInterval(_render, 250);
+        if (talking && !_talkTimer) _talkTimer = setInterval(_render, 1000);
         if (!talking && _talkTimer) { clearInterval(_talkTimer); _talkTimer = null; }
     }
 
@@ -134,21 +163,28 @@
         var held = _held();
         var talking = !!(held && call && held.link === call.link_id);
         var hearing = receiving();
-        surface.classList.toggle('is-transmitting', talking);
+        var both = talking && hearing;
+        surface.classList.toggle('is-transmitting', talking && !both);
         surface.classList.toggle('is-receiving', hearing && !talking);
+        surface.classList.toggle('is-collision', both);
         if (ptt && _pttCall(call)) {
-            if (talking) {
+            // aria-disabled, not disabled: the button keeps its focus.
+            ptt.removeAttribute('aria-disabled');
+            if (both) {
+                ptt.textContent = 'Both talking — release';
+                ptt.title = 'The peer pressed too: release and let one of you talk';
+            } else if (talking) {
                 ptt.textContent = 'Talking · ' + talkSecondsLeft(held) + ' s left';
                 ptt.title = 'Release to stop; a press lasts up to 10 seconds';
             } else if (hearing) {
                 ptt.textContent = 'Peer is talking';
-                ptt.disabled = true;
+                ptt.setAttribute('aria-disabled', 'true');
                 ptt.title = 'Push-to-talk is one way at a time: wait for the peer to finish';
             } else {
                 ptt.title = 'Hold to talk (or hold Space), up to 10 seconds';
             }
         }
-        return { talking: talking, hearing: hearing };
+        return { talking: talking, hearing: hearing, both: both };
     }
 
     // The diagnostics line: frames sent and received, those the speaker had
@@ -252,9 +288,11 @@
         var was = surface._voiceRadioWas || { talking: false, hearing: false };
         if (state.talking !== was.talking || state.hearing !== was.hearing) _flash(surface);
         surface._voiceRadioWas = state;
-        // One haptic per change, however many strips show it.
+        // One haptic and one announcement per change, however many strips show it.
         if (state.talking !== _wasTalking || state.hearing !== _wasReceiving) {
-            _haptic(state.talking || state.hearing ? 'light' : 'selection');
+            _haptic(state.both ? 'error' : state.talking || state.hearing ? 'light' : 'selection');
+            if (state.both) _announce('Both talking — release');
+            else if (state.hearing !== _wasReceiving) _announce(state.hearing ? 'Peer is talking' : 'You can talk');
         }
         _wasTalking = state.talking;
         _wasReceiving = state.hearing;
