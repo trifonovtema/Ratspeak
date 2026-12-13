@@ -62,7 +62,8 @@ var exposed = source.replace(CLOSING, [
     '    window.__mapViewForTests = {',
     '        setCanvas: function(el) { _canvas = el; },',
     '        worldGeoJson: worldGeoJson, tilesInBounds: tilesInBounds, tileCount: tileCount,',
-    '        tileSrc: tileSrc, geoError: geoError, locateMe: locateMe, everyLabel: everyLabel, sosRows: sosRows',
+    '        tileSrc: tileSrc, geoError: geoError, locateMe: locateMe, everyLabel: everyLabel, sosRows: sosRows,',
+    '        renderLists: renderLists, setPeople: function(locations, shares) { _locations = locations; _shares = shares; }',
     '    };',
     CLOSING
 ].join('\n'));
@@ -182,6 +183,38 @@ assert.strictEqual(rows.length, 1, 'an alarm without a point has no pin');
 assert.strictEqual(rows[0].dest_hash, alarm.dest_hash);
 assert.strictEqual(rows[0].display_name, 'Bob');
 assert.strictEqual(rows[0].latitude, 52.5);
+
+// The People list shows that alarm too, first, so the sheet is not empty and
+// a tap on its pin finds the row; it has no shared location to hide.
+var listEls = {};
+['map-people-list', 'map-shares-list', 'map-empty', 'map-sheet-summary'].forEach(function(id) {
+    listEls[id] = { id: id, previousElementSibling: {} };
+});
+var getElementById = context.document.getElementById;
+context.document.getElementById = function(id) { return listEls[id] || null; };
+context.RS.kit.time = { sentence: function() { return 'just now'; } };
+context.RS.kit.icon = function() { return ''; };
+context.RS.sos.since = function() { return '4 min'; };
+context.RS.sos.sharesWith = function() { return false; };
+var carol = { dest_hash: 'd'.repeat(32), display_name: 'Carol', latitude: 48.1, longitude: 11.6, accuracy: 10, fixed_at: 3 };
+map.setPeople([carol], []);
+map.renderLists();
+var people = listEls['map-people-list'];
+assert.strictEqual(listEls['map-empty'].hidden, true, 'someone is on the map');
+assert.strictEqual(people.hidden, false);
+assert.strictEqual(listEls['map-sheet-summary'].textContent, '2 people on the map');
+var bobRow = people.innerHTML.indexOf('data-hash="' + alarm.dest_hash + '"');
+var carolRow = people.innerHTML.indexOf('data-hash="' + carol.dest_hash + '"');
+assert(bobRow !== -1, 'the alarm has a row for its pin');
+assert(carolRow > bobRow, 'the SOS comes first');
+assert(!people.innerHTML.includes('data-forget="' + alarm.dest_hash + '"'), 'an alarm point is not hidden like a share');
+assert(people.innerHTML.includes('data-forget="' + carol.dest_hash + '"'));
+// The alarm alone still fills the list.
+map.setPeople([], []);
+map.renderLists();
+assert.strictEqual(listEls['map-empty'].hidden, true);
+assert.strictEqual(listEls['map-sheet-summary'].textContent, '1 person on the map');
+context.document.getElementById = getElementById;
 delete window.RS;
 
 console.log('map view: ok');

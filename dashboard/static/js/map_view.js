@@ -442,6 +442,12 @@
         return rows;
     }
 
+    // Everyone on the map, as the People list shows them: contacts whose SOS
+    // is on first (an alarm's point too), then the other shared locations.
+    function peopleRows() {
+        return sosRows().concat(_locations.filter(function(row) { return !sosFor(row.dest_hash); }));
+    }
+
     // "SOS: name" over the map for each contact whose SOS is on; a tap
     // centres on them.
     function renderSosBanner(rows) {
@@ -820,25 +826,25 @@
         var people = document.getElementById('map-people-list');
         var shares = document.getElementById('map-shares-list');
         if (!people || !shares) return;
-        var empty = !_locations.length && !_shares.length;
-        sheetSummary();
+        var listed = peopleRows();
+        var empty = !listed.length && !_shares.length;
+        sheetSummary(listed.length);
         document.getElementById('map-empty').hidden = !empty;
         people.hidden = shares.hidden = empty;
         people.previousElementSibling.hidden = shares.previousElementSibling.hidden = empty;
-        // Contacts whose SOS is on come first.
-        var listed = _locations.filter(function(row) { return sosFor(row.dest_hash); })
-            .concat(_locations.filter(function(row) { return !sosFor(row.dest_hash); }));
         people.innerHTML = listed.length ? listed.map(function(row) {
             var name = nameFor(row);
             var where = distanceFrom(row);
             var sos = sosFor(row.dest_hash);
+            // A point that came only with an alarm is no shared location to hide.
+            var shared = _locations.some(function(r) { return r.dest_hash === row.dest_hash; });
             return '<div class="map-person' + (sos ? ' map-person--sos' : '') + '">' +
                 '<button type="button" class="ui-row map-row-select" data-hash="' + esc(row.dest_hash) + '">' +
                 '<span class="map-row-dot" aria-hidden="true"></span>' +
                 '<span class="ui-row-main"><span class="ui-row-title">' + esc(name) + (sos ? ' <span class="map-sos-tag">SOS</span>' : '') + '</span>' +
                 '<span class="ui-row-sub">' + esc((sos ? 'SOS for ' + RS.sos.since(sos.started_at) + ' · ' : '') + (where ? where + ' · ' : '') + 'updated ' + RS.kit.time.sentence(row.fixed_at)) + '</span></span>' +
                 '</button>' +
-                '<button type="button" class="ui-icon-btn ui-icon-btn--sm" data-forget="' + esc(row.dest_hash) + '" aria-label="' + esc('Hide ' + name + ' until they share again') + '" title="Hide until they share again">' + RS.kit.icon('x') + '</button>' +
+                (shared ? '<button type="button" class="ui-icon-btn ui-icon-btn--sm" data-forget="' + esc(row.dest_hash) + '" aria-label="' + esc('Hide ' + name + ' until they share again') + '" title="Hide until they share again">' + RS.kit.icon('x') + '</button>' : '') +
                 '</div>';
         }).join('') : '<p class="map-list-note">No one shares their location with you yet.</p>';
         shares.innerHTML = _shares.length ? _shares.map(function(share) {
@@ -866,7 +872,7 @@
 
     // Picked from the list: on a phone the sheet steps aside to show them.
     function selectPerson(hash) {
-        var row = _locations.filter(function(r) { return r.dest_hash === hash; })[0];
+        var row = peopleRows().filter(function(r) { return r.dest_hash === hash; })[0];
         if (RS.kit.compact()) sheetTo('peek');
         if (row) centerOn(row.latitude, row.longitude, 13);
     }
@@ -1493,11 +1499,11 @@
     }
 
     // The head's line under the title: who is on the map, and who sees you.
-    function sheetSummary() {
+    function sheetSummary(people) {
         var el = document.getElementById('map-sheet-summary');
         if (!el) return;
         var parts = [];
-        if (_locations.length) parts.push(_locations.length === 1 ? '1 person on the map' : _locations.length + ' people on the map');
+        if (people) parts.push(people === 1 ? '1 person on the map' : people + ' people on the map');
         if (_shares.length) parts.push('sharing with ' + _shares.length);
         el.textContent = parts.join(' · ');
     }
