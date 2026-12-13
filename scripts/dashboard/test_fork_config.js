@@ -60,7 +60,9 @@ const manifest = {
         { platform: 'android', version: '1.1.1', forkVersion: '1.1.1-tema.2', url: '/files/a.apk' },
         { platform: 'android', version: '1.1.1', forkVersion: '1.1.1-tema.10', url: '/files/b.apk' },
         { platform: 'macos', version: '1.1.1', forkVersion: '1.1.1-tema.3', url: '/files/m.zip' },
-        { platform: 'macos', version: '1.1.1', forkVersion: '<b>1</b>', url: '/files/x.zip' }
+        { platform: 'macos', version: '1.1.1', forkVersion: '<b>1</b>', url: '/files/x.zip' },
+        { platform: 'macos', version: '1.1.1', forkVersion: '1.1.1-tema.9', url: '/files/d.zip', variant: 'debug' },
+        { platform: 'macos', version: '1.1.1', forkVersion: '1.1.2-rc.1', url: '/files/r.zip' }
     ]
 };
 const site = {
@@ -81,7 +83,7 @@ const site = {
 
     ({ fork } = load({ platform: 'MacIntel', desktop: true, responses: site }));
     assert.equal(fork.updatePlatform(), 'macos');
-    assert.equal((await fork.latestRelease()).version, '1.1.1-tema.3', 'a malformed version is skipped');
+    assert.equal((await fork.latestRelease()).version, '1.1.1-tema.3', 'malformed, debug and non-fork versions are skipped');
 
     // iPhone, iPad, Windows and Linux have no build on the site: nothing is fetched.
     for (const env of [{ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)' }, { platform: 'Win32', desktop: true }]) {
@@ -158,7 +160,7 @@ const site = {
     assert.equal(fork.contact, CONTACT);
     assert(read('src-tauri/src/lib.rs').includes(`const FORK_SUPPORT_EMAIL: &str = "${CONTACT}";`));
     assert(read('src-tauri/src/lib.rs').includes('format!("mailto:{FORK_SUPPORT_EMAIL}?{query}")'));
-    assert(read('src-tauri/gen/android/app/src/main/java/org/ratspeak/android/MainActivity.kt').includes(`"mailto:${CONTACT}"`));
+    assert(read('src-tauri/gen/android/app/src/main/java/org/ratspeak/android/MainActivity.kt').includes(`"mailto:${CONTACT}?subject="`));
     for (const file of ['src-tauri/src/lib.rs', 'src-tauri/gen/android/app/src/main/java/org/ratspeak/android/MainActivity.kt', 'dashboard/static/js/channels.js']) {
         assert(!read(file).includes('mail@ratspeak.org'), file + ' sends no support mail upstream');
     }

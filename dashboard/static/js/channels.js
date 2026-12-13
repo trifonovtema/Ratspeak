@@ -3975,7 +3975,8 @@ function _channelsOpenReportSheet(context) {
     built.sheet.classList.add('channel-report-sheet');
     var explanation = document.createElement('p');
     explanation.className = 'channel-report-explanation';
-    explanation.textContent = 'Ratspeak can investigate app conduct and activity on official Ratspeak services. Independent hub operators control and moderate their own hubs.';
+    // This fork: reports go to its maintainer (RS.fork.contact), not to Ratspeak.
+    explanation.textContent = 'This report goes to the maintainer of this unofficial build, not to Ratspeak. Hub operators, including Ratspeak for its official hubs, moderate their own hubs.';
     built.body.appendChild(explanation);
 
     var summary = document.createElement('div');

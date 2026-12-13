@@ -1749,10 +1749,10 @@ class MainActivity : TauriActivity() {
                 return false
             }
             // This fork: to its maintainer, the contact in dashboard/static/js/fork_config.js.
-            val uri = "mailto:info@trifonovtema.ru".toUri().buildUpon()
-                .appendQueryParameter("subject", cleanSubject)
-                .appendQueryParameter("body", body)
-                .build()
+            // Built as a string: Uri.Builder drops an opaque mailto's address
+            // when a query is appended, leaving a draft with no recipient.
+            val uri = ("mailto:info@trifonovtema.ru?subject=" + Uri.encode(cleanSubject) +
+                "&body=" + Uri.encode(body)).toUri()
             val intent = Intent(Intent.ACTION_SENDTO, uri)
             return try {
                 startActivity(intent)
