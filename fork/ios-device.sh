@@ -23,6 +23,8 @@ APP_NAME=${APP_NAME:-Tema Ratspeak}
 TEAM=${TEAM:-}
 RATSPEAK_DISPLAY_VERSION=$(bash "$REPO/fork/version.sh")
 export RATSPEAK_DISPLAY_VERSION
+# No home-folder paths (and so no user name) in the binaries.
+. "$REPO/fork/remap-paths.sh"
 
 if [ -z "$TEAM" ]; then
   TEAM=$({ defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier; defaults read com.apple.dt.Xcode IDEProvisioningTeams; } 2>/dev/null \

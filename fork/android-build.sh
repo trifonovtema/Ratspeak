@@ -31,6 +31,8 @@ KEYS=${KEYS:-$REPO/../keys}
 DIST=${DIST:-$REPO/../dist}
 RATSPEAK_DISPLAY_VERSION=$(bash "$REPO/fork/version.sh")
 export RATSPEAK_DISPLAY_VERSION
+# No home-folder paths (and so no user name) in the binaries.
+. "$REPO/fork/remap-paths.sh"
 if [ "$RELEASE" = 1 ] && [ ! -f "$KEYS/keystore.properties" ]; then
   echo "No release key found in $KEYS (tema-ratspeak-release.jks + keystore.properties)." >&2
   exit 1
