@@ -54,7 +54,7 @@
       "name": "rsLXST",
       "repository": "https://github.com/trifonovtema/rsLXST.git",
       "path": "../rsLXST",
-      "commit": "5203b97828dd9b39547978b22ba09578f1150c0f",
+      "commit": "95026ff235aa7effc9766ede54c5c3a50c8dee13",
       "version": "0.4.0",
       "integrationTag": "ratspeak-v1.1.1"
     },
