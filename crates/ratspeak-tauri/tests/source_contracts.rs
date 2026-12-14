@@ -11128,9 +11128,15 @@ fn the_call_alert_never_holds_up_the_voice_loop() {
     let voice =
         read_source(repo_root().join("crates/ratspeak-runtime/src/voice.rs")).expect("voice");
     let events = rust_function_block(&voice, "drive_voice_events");
-    assert!(events.contains("raise_incoming_call_alert("));
-    assert!(!events.contains("notify_incoming_call_if_background("));
-    assert!(!events.contains("identity_switch_lock"));
+    // This fork: the loop rings a call through surface_incoming_call, also
+    // when voice/guard.rs releases a held call over a radio.
+    assert!(events.contains("surface_incoming_call("));
+    let surface = rust_function_block(&voice, "surface_incoming_call");
+    assert!(surface.contains("raise_incoming_call_alert("));
+    for block in [&events, &surface] {
+        assert!(!block.contains("notify_incoming_call_if_background("));
+        assert!(!block.contains("identity_switch_lock"));
+    }
     let alert = rust_function_block(&voice, "raise_incoming_call_alert");
     assert!(alert.contains("tokio::spawn("));
     assert!(alert.contains("lock_routine()"));

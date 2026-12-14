@@ -4,6 +4,8 @@
 // Radio calls (voice_radio.js): a Radio call beside every Call starts the
 // call as Codec2 700C push-to-talk; the strip and the incoming sheet say so.
 // Push-to-talk is one way at a time, counts down its 10 s, and Space talks.
+// A normal Call to a contact reached over a LoRa radio offers a Radio call
+// instead, before it starts and once its Link shows a radio hop.
 
 var assert = require('assert');
 var fs = require('fs');
@@ -116,7 +118,8 @@ function strip() {
         'RS.voiceRadio.wireActionButton(id, beforeAction); // This fork',
         'RS.voiceRadio.decorateIncoming(sheet, incoming); // This fork',
         "RS.invoke(radio ? 'voice_radio_call' : 'voice_call', { args: { hash: hash } })",
-        'if (window.RS && RS.voiceRadio && RS.voiceRadio.receiving()) return; // This fork'
+        'if (window.RS && RS.voiceRadio && RS.voiceRadio.receiving()) return; // This fork',
+        'return RS.voiceRadio.guardCall(hash, function() { return _voiceStartCall(hash, false, true); }); // This fork'
     ].forEach(function(hook) { assert(lxmf.indexOf(hook) !== -1, hook); });
     assert(index.indexOf('/static/js/voice_radio.js?v=ui-20260924-4') !== -1);
 
@@ -313,6 +316,72 @@ function strip() {
     endCall('25'.repeat(16), 'calling', { closed_by: 'link_lost' });
     assert.deepStrictEqual(toasts, [['Peer hung up', 'toast-info'], ['Connection lost', 'toast-warning']],
         'a local hang-up, a rejection or a failed dial says nothing more');
+
+    // A Call to a contact reached over a LoRa radio offers a Radio call instead.
+    var alice = 'a1'.repeat(16);
+    var bob = 'b2'.repeat(16);
+    var carol = 'c3'.repeat(16);
+    var routes = {};
+    routes[alice] = true;
+    routes[bob] = false;
+    routes[carol] = new Error('voice is not running');
+    var invoked = [];
+    context.RS.invoke = function(command, payload) {
+        invoked.push([command, payload.args.hash]);
+        var route = routes[payload.args.hash];
+        if (route instanceof Error) return Promise.reject(route);
+        return Promise.resolve({ radio_only: !!route });
+    };
+    var dialogs = [];
+    var confirmAnswer = true;
+    context.rsConfirm = function(opts) { dialogs.push(opts); return Promise.resolve(confirmAnswer); };
+    context._voicePeerDisplayInfo = function(call) {
+        return call.remote_lxmf_destination === alice ? { name: 'Alice', hasName: true } : { name: 'Unknown caller', hasName: false };
+    };
+    started.length = 0;
+    var proceeded = 0;
+    function proceed() { proceeded += 1; return Promise.resolve(); }
+    await radio.guardCall(alice, proceed);
+    assert.strictEqual(proceeded, 0, 'no normal call over a radio');
+    assert.deepStrictEqual(invoked[0], ['voice_call_route', alice]);
+    assert.strictEqual(dialogs.length, 1);
+    assert.strictEqual(dialogs[0].title, 'Reached over radio');
+    assert.strictEqual(dialogs[0].confirmText, 'Radio call');
+    assert.strictEqual(dialogs[0].cancelText, 'Cancel', 'and no "call anyway"');
+    assert(dialogs[0].message.indexOf('Alice is reached over a LoRa radio. A normal call will not fit') === 0, dialogs[0].message);
+    assert.strictEqual(JSON.stringify(started), JSON.stringify([[alice, true]]), 'Radio call starts a Radio call');
+    confirmAnswer = false;
+    await radio.guardCall(alice, proceed);
+    assert.strictEqual(started.length, 1, 'Cancel starts nothing');
+    assert.strictEqual(proceeded, 0);
+    await radio.guardCall(bob, proceed);
+    assert.strictEqual(proceeded, 1, 'any other path calls at once');
+    assert.strictEqual(dialogs.length, 2);
+    await radio.guardCall(carol, proceed);
+    assert.strictEqual(proceeded, 2, 'a failed check leaves it to voice_call');
+
+    // The call's Link crossed a radio further along, or the peer's app declined it for that.
+    context._voiceSuppressNoAnswerCueUntil = 0;
+    function flush() { return new Promise(function(resolve) { setImmediate(resolve); }); }
+    radio.noteUpdate({ type: 'radio_only', by: 'link', link_id: '55'.repeat(16), remote_lxmf_destination: alice });
+    await flush();
+    assert.strictEqual(dialogs.length, 3);
+    assert(dialogs[2].message.indexOf('Alice is reached through a LoRa radio further along the way.') === 0, dialogs[2].message);
+    assert(context._voiceSuppressNoAnswerCueUntil > Date.now(), 'the call that ends was no "no answer"');
+    radio.noteUpdate({ type: 'radio_only', by: 'link', link_id: '55'.repeat(16), remote_lxmf_destination: alice });
+    await flush();
+    assert.strictEqual(dialogs.length, 3, 'once per call');
+    confirmAnswer = true;
+    radio.noteUpdate({ type: 'radio_only', by: 'declined', link_id: '56'.repeat(16), remote_lxmf_destination: bob });
+    await flush();
+    assert(dialogs[3].message.indexOf("This contact's device declined the call: it is reached over a LoRa radio.") === 0, dialogs[3].message);
+    assert.strictEqual(JSON.stringify(started[1]), JSON.stringify([bob, true]));
+
+    // The callee hears that it declined one.
+    toasts.length = 0;
+    radio.noteUpdate({ type: 'radio_only_declined', link_id: '57'.repeat(16), remote_lxmf_destination: alice, profile: 'quality_high' });
+    assert.strictEqual(toasts.length, 1);
+    assert(toasts[0][0].indexOf('Declined a call from Alice: it came over a LoRa radio') === 0, toasts[0][0]);
 
     console.log('Voice radio tests passed');
 })().catch(function(error) {
