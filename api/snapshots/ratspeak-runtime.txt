@@ -2947,6 +2947,56 @@ pub mod ratspeak_runtime::voice
 pub mod ratspeak_runtime::voice::lora
 pub fn ratspeak_runtime::voice::lora::memo_mode(&ratspeak_runtime::state::AppState, &str) -> core::option::Option<u8>
 pub async fn ratspeak_runtime::voice::lora::radio_call<F: core::future::future::Future>(F) -> <F as core::future::future::Future>::Output
+pub mod ratspeak_runtime::voice::route
+pub enum ratspeak_runtime::voice::route::AudioKind
+pub ratspeak_runtime::voice::route::AudioKind::Call
+pub ratspeak_runtime::voice::route::AudioKind::Memo
+pub ratspeak_runtime::voice::route::AudioKind::Radio
+impl ratspeak_runtime::voice::route::AudioKind
+pub const ratspeak_runtime::voice::route::AudioKind::ALL: [Self; 3]
+pub fn ratspeak_runtime::voice::route::AudioKind::default_route(self) -> ratspeak_runtime::voice::route::Route
+pub fn ratspeak_runtime::voice::route::AudioKind::key(self) -> &'static str
+pub fn ratspeak_runtime::voice::route::AudioKind::of_profile(lxst_core::profile::Profile) -> Self
+pub fn ratspeak_runtime::voice::route::AudioKind::parse(&str) -> core::option::Option<Self>
+pub enum ratspeak_runtime::voice::route::MemoOutput
+pub ratspeak_runtime::voice::route::MemoOutput::Earpiece
+pub ratspeak_runtime::voice::route::MemoOutput::Media
+pub ratspeak_runtime::voice::route::MemoOutput::Speaker
+impl ratspeak_runtime::voice::route::MemoOutput
+pub fn ratspeak_runtime::voice::route::MemoOutput::key(self) -> &'static str
+pub fn ratspeak_runtime::voice::route::MemoOutput::of(ratspeak_runtime::voice::route::Route, bool) -> Self
+pub enum ratspeak_runtime::voice::route::Output
+pub ratspeak_runtime::voice::route::Output::Bluetooth
+pub ratspeak_runtime::voice::route::Output::Earpiece
+pub ratspeak_runtime::voice::route::Output::Headphones
+pub ratspeak_runtime::voice::route::Output::Other
+pub ratspeak_runtime::voice::route::Output::Speaker
+impl ratspeak_runtime::voice::route::Output
+pub fn ratspeak_runtime::voice::route::Output::from_ios_port(&str) -> Self
+pub fn ratspeak_runtime::voice::route::Output::key(self) -> &'static str
+pub fn ratspeak_runtime::voice::route::Output::parse(&str) -> core::option::Option<Self>
+pub fn ratspeak_runtime::voice::route::Output::private(self) -> bool
+pub enum ratspeak_runtime::voice::route::Route
+pub ratspeak_runtime::voice::route::Route::Earpiece
+pub ratspeak_runtime::voice::route::Route::Speaker
+impl ratspeak_runtime::voice::route::Route
+pub fn ratspeak_runtime::voice::route::Route::from_speaker(bool) -> Self
+pub fn ratspeak_runtime::voice::route::Route::key(self) -> &'static str
+pub fn ratspeak_runtime::voice::route::Route::parse(&str) -> core::option::Option<Self>
+pub fn ratspeak_runtime::voice::route::Route::speaker(self) -> bool
+pub const ratspeak_runtime::voice::route::CALL_ROUTE_SETTING: &str
+pub const ratspeak_runtime::voice::route::MEMO_ROUTE_SETTING: &str
+pub const ratspeak_runtime::voice::route::RADIO_ROUTE_SETTING: &str
+pub fn ratspeak_runtime::voice::route::call_speakerphone([u8; 16]) -> core::option::Option<bool>
+pub fn ratspeak_runtime::voice::route::current_output() -> core::option::Option<ratspeak_runtime::voice::route::Output>
+pub fn ratspeak_runtime::voice::route::load(&ratspeak_db::db::DbPool, ratspeak_runtime::voice::route::AudioKind) -> ratspeak_runtime::voice::route::Route
+pub fn ratspeak_runtime::voice::route::memo_finished()
+pub fn ratspeak_runtime::voice::route::memo_output(&ratspeak_db::db::DbPool) -> ratspeak_runtime::voice::route::MemoOutput
+pub fn ratspeak_runtime::voice::route::routes_json(&ratspeak_db::db::DbPool) -> serde_json::value::Value
+pub fn ratspeak_runtime::voice::route::set(&ratspeak_db::db::DbPool, ratspeak_runtime::voice::route::AudioKind, ratspeak_runtime::voice::route::Route, bool) -> core::result::Result<(), alloc::string::String>
+pub fn ratspeak_runtime::voice::route::status(&ratspeak_db::db::DbPool) -> serde_json::value::Value
+pub fn ratspeak_runtime::voice::route::store(&ratspeak_db::db::DbPool, ratspeak_runtime::voice::route::AudioKind, ratspeak_runtime::voice::route::Route) -> core::result::Result<(), alloc::string::String>
+pub const fn ratspeak_runtime::voice::route::supported() -> bool
 pub mod ratspeak_runtime::voice::settings
 pub enum ratspeak_runtime::voice::settings::CallCodec
 pub ratspeak_runtime::voice::settings::CallCodec::Codec2_1600
