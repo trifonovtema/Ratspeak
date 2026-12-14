@@ -8,8 +8,7 @@
 // - Radio calls: what a Radio call sends: Codec2 700C, 1200 or 1300.
 // - Sound per radio packet: 400 ms, 800 ms or 1.2 s.
 //
-// The app has no translations; these texts follow the system language,
-// Russian or English.
+// The app has no translations: like the rest of it, these texts are English.
 (function() {
     'use strict';
     window.RS = window.RS || {};
@@ -48,52 +47,12 @@
                     '1200': ['1.2 s', function(d) { return 'The fewest packets, about ' + d + ' s more delay. Tema Ratspeak only (tema.4 and later).'; }]
                 }
             }
-        },
-        ru: {
-            nav: 'Голос', navSmall: 'Голосовые сообщения и звонки',
-            desc: 'Кодеки для голосовых сообщений, звонков и радиозвонков.',
-            memo: 'Голосовые сообщения', call: 'Звонки', radio: 'Радиозвонки', radio_packet_ms: 'Звук в одном радиопакете',
-            callNote: 'Для звонков, которые начинаете вы: собеседник подстраивается.',
-            failed: 'Не удалось изменить настройку голоса',
-            choices: {
-                memo: {
-                    auto: ['Авто', 'Codec2 700C, если до контакта идёт LoRa, иначе Opus.'],
-                    opus: ['Opus', 'Лучшее качество, для Wi-Fi и интернета.'],
-                    c2: ['Codec2 700C', 'Для радио: самый маленький, около 5 КБ в минуту, до 15 с.'],
-                    c2_1200: ['Codec2 1200', 'Для радио: чуть разборчивее, около 9 КБ в минуту.'],
-                    c2_1300: ['Codec2 1300', 'Разборчивее, около 10 КБ в минуту.'],
-                    c2_1600: ['Codec2 1600', 'Ещё разборчивее, около 12 КБ в минуту.'],
-                    c2_2400: ['Codec2 2400', 'Чётко, около 18 КБ в минуту.'],
-                    c2_3200: ['Codec2 3200', 'Самый чёткий Codec2, около 24 КБ в минуту.']
-                },
-                call: {
-                    opus: ['Opus', 'Лучшее качество, подстраивается под связь. Для Wi-Fi и интернета.'],
-                    c2_3200: ['Codec2 3200', 'Для медленной связи: рация, самый чёткий Codec2.'],
-                    c2_1600: ['Codec2 1600', 'Для ещё более медленной связи: рация, вдвое меньше данных, чем 3200.']
-                },
-                radio: {
-                    c2_700c: ['Codec2 700C', 'Для LoRa. Работает с любым Ratspeak и LXST.'],
-                    c2_1200: ['Codec2 1200', 'Разборчивее, данных в 1,5 раза больше. Только между Tema Ratspeak (tema.4 и новее).'],
-                    c2_1300: ['Codec2 1300', 'Ещё разборчивее, данных в 1,75 раза больше. Только между Tema Ratspeak (tema.4 и новее).']
-                },
-                radio_packet_ms: {
-                    '400': ['400 мс', 'Меньше всего задержка. Работает с любым Ratspeak и LXST.'],
-                    '800': ['800 мс', function(d) { return 'Меньше пакетов в эфире, задержка примерно на ' + d + ' с больше. Только между Tema Ratspeak (tema.4 и новее).'; }],
-                    '1200': ['1,2 с', function(d) { return 'Меньше всего пакетов, задержка примерно на ' + d + ' с больше. Только между Tema Ratspeak (tema.4 и новее).'; }]
-                }
-            }
         }
     };
     var NAMES = ['memo', 'call', 'radio', 'radio_packet_ms'];
     var DEFAULTS = { memo: 'opus', call: 'opus', radio: 'c2_700c', radio_packet_ms: '400' };
 
-    function language() {
-        var nav = typeof navigator !== 'undefined' ? navigator : null;
-        var tag = nav && ((nav.languages && nav.languages[0]) || nav.language) || '';
-        return /^ru\b/i.test(tag) ? 'ru' : 'en';
-    }
-    var _lang = language();
-    function text(key) { return TEXT[_lang][key]; }
+    function text(key) { return TEXT.en[key]; }
 
     // [{ value, name, hint }] of a setting, in the menu's order.
     // The delay a radio packet length adds to 400 ms packets, in ms: the
@@ -105,12 +64,11 @@
         return (packetMs - 400) + (Math.max(1000, 1.5 * packetMs) - 1000);
     }
     function _seconds(ms) {
-        var text = (Math.round(ms / 100) / 10).toFixed(1);
-        return _lang === 'ru' ? text.replace('.', ',') : text;
+        return (Math.round(ms / 100) / 10).toFixed(1);
     }
 
     function choices(name) {
-        var table = TEXT[_lang].choices[name] || {};
+        var table = TEXT.en.choices[name] || {};
         return Object.keys(table).map(function(value) {
             var hint = table[value][1];
             if (typeof hint === 'function') hint = hint(_seconds(extraDelayMs(value)));
@@ -278,8 +236,6 @@
     onChange(_renderPanel);
 
     window.RS.voiceSettings = {
-        language: function() { return _lang; },
-        setLanguage: function(lang) { if (TEXT[lang]) { _lang = lang; _renderPanel(); _notify(); } },
         text: text,
         choices: choices,
         choice: choice,

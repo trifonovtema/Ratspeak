@@ -118,7 +118,6 @@ function row(ctx, i) {
     // English: four rows, today's defaults until the stored values load.
     var stored = { memo: 'c2_1300', call: 'c2_3200', radio: 'c2_1200', radio_packet_ms: 800 };
     var en = load('en-US', stored, { withFormat: true });
-    assert.strictEqual(en.settings.language(), 'en');
     assert.strictEqual(en.group.children.length, 4);
     assert.deepStrictEqual([0, 1, 2, 3].map(function(i) { return row(en, i).label; }),
         ['Voice messages', 'Calls', 'Radio calls', 'Sound per radio packet']);
@@ -205,22 +204,15 @@ function row(ctx, i) {
     await en.settings.set('memo', 'c2_450').then(function() { assert.fail('not a choice'); }, function() {});
     assert.strictEqual(en.settings.get('memo'), 'opus');
 
-    // Russian, by the system language.
+    // English whatever the system language, like the rest of the app.
     var ru = load('ru-RU', { memo: 'auto', call: 'opus', radio: 'c2_700c', radio_packet_ms: 1200 }, { withFormat: true });
-    assert.strictEqual(ru.settings.language(), 'ru');
     assert.deepStrictEqual([0, 1, 2, 3].map(function(i) { return row(ru, i).label; }),
-        ['Голосовые сообщения', 'Звонки', 'Радиозвонки', 'Звук в одном радиопакете']);
-    assert.strictEqual(ru.navLabel.textContent, 'Голос');
+        ['Voice messages', 'Calls', 'Radio calls', 'Sound per radio packet']);
+    assert.strictEqual(ru.navLabel.textContent, 'Voice');
     await settle();
-    assert.deepStrictEqual([0, 1, 2, 3].map(function(i) { return row(ru, i).value; }), ['Авто', 'Opus', 'Codec2 700C', '1,2 с']);
-    assert(/иначе Opus/.test(row(ru, 0).desc));
-    assert(/Только между Tema Ratspeak/.test(ru.settings.choice('radio', 'c2_1200').hint));
-    assert(/на 1,6 с больше\. Только между Tema Ratspeak/.test(ru.settings.choice('radio_packet_ms', 1200).hint));
-    assert.strictEqual(ru.record.attrs['aria-label'], 'Записать голосовое сообщение (Авто)');
-    ['memo', 'call', 'radio', 'radio_packet_ms'].forEach(function(name) {
-        assert.strictEqual(ru.settings.choices(name).map(function(c) { return c.value; }).join(),
-            en.settings.choices(name).map(function(c) { return c.value; }).join(), name + ': the same choices in both languages');
-    });
+    assert.deepStrictEqual([0, 1, 2, 3].map(function(i) { return row(ru, i).value; }), ['Auto', 'Opus', 'Codec2 700C', '1.2 s']);
+    assert(/about 1\.6 s more delay\. Tema Ratspeak only/.test(ru.settings.choice('radio_packet_ms', 1200).hint));
+    assert.strictEqual(ru.record.attrs['aria-label'], 'Record a voice message (Auto)');
 
     // A build without voice has no Voice section.
     var none = load('en', {}, { noVoice: true });

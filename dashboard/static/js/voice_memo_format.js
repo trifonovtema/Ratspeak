@@ -37,18 +37,6 @@
             atMost: function(s) { return ', at most ' + (s >= 60 ? 'a minute' : s + ' seconds'); },
             stopped: function(s, name) { return 'Stopped at ' + s + ' seconds, the most a ' + name + ' voice message holds.'; },
             failed: 'Could not change the voice message format'
-        },
-        ru: {
-            record: 'Записать голосовое сообщение',
-            howTo: 'Долгое нажатие или клавиша меню меняет формат.',
-            tooltip: 'Долгое нажатие или правый щелчок меняет формат.',
-            menu: 'Формат голосового сообщения',
-            now: 'Сейчас: ',
-            set: 'Голосовые сообщения: ',
-            forContact: '. Для этого контакта сейчас: ',
-            atMost: function(s) { return ', до ' + (s >= 60 ? 'минуты' : s + ' секунд'); },
-            stopped: function(s, name) { return 'Остановлено на ' + s + ' секундах: длиннее сообщение ' + name + ' не бывает.'; },
-            failed: 'Не удалось изменить формат голосового сообщения'
         }
     };
 
@@ -61,7 +49,7 @@
     var _press = null;
 
     function _settings() { return window.RS.voiceSettings; }
-    function _t() { return TEXT[_settings() && _settings().language() === 'ru' ? 'ru' : 'en']; }
+    function _t() { return TEXT.en; }
     function _choice() { return _settings() ? _settings().get('memo') : 'opus'; }
     function _choices() { return _settings() ? _settings().choices('memo') : []; }
     function _name(choice) {

@@ -497,9 +497,8 @@ codec stays at 700C for the call.
 
 #### Settings › Voice
 
-A section of Settings (after Notifications), in Russian when the system
-language is Russian, otherwise English (the app has no translations of
-its own). Each row shows its choice and, under its name, what that choice
+A section of Settings (after Notifications), in English like the rest of
+the app (it has no translations). Each row shows its choice and, under its name, what that choice
 is for; its menu has a line on each choice.
 
 | Setting | Choices | Default | In code and on the wire |

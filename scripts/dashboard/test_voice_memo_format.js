@@ -132,7 +132,6 @@ function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count
     vm.runInContext(source, context);
     var format = context.RS.voiceMemoFormat;
     var settings = context.RS.voiceSettings;
-    assert.strictEqual(settings.language(), 'en', 'no system language here');
 
     // Opus, the default, shows nothing extra; its tooltip still says how to change it.
     assert.strictEqual(format.label('opus'), 'Record a voice message');
