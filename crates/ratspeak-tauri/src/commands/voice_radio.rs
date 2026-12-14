@@ -5,7 +5,8 @@
 //! (`ratspeak_runtime::voice::lora`, `ratspeak_runtime::voice::guard`,
 //! `ratspeak_runtime::voice::settings`).
 //! And on phones, the loud speaker or the earpiece for calls, Radio calls
-//! and voice messages (`ratspeak_runtime::voice::route`).
+//! and voice messages (`ratspeak_runtime::voice::route`), and the iPhone's
+//! own ring for an incoming call (`ratspeak_runtime::voice::ring`).
 
 use std::sync::Arc;
 
@@ -134,4 +135,30 @@ pub async fn voice_audio_route(
     .await
     .map_err(|_| AppError::internal("Speaker choice unavailable"))?
     .map_err(|_| AppError::internal("Could not remember the speaker choice"))
+}
+
+#[derive(Deserialize)]
+pub struct VoiceRingtoneArgs {
+    /// True while the page shows a ringing incoming call, false after.
+    pub play: bool,
+}
+
+/// The iPhone rings an incoming call by itself (the page's Web Audio
+/// cannot); the page mirrors Android's `playCallRingtone` and
+/// `stopCallRingtone` with this. `play` rings only while a call rings
+/// here. Answers `{ringing}`: whether the app rings, so the page plays
+/// nothing of its own; always false off the iPhone.
+#[tauri::command]
+pub async fn voice_ringtone(args: VoiceRingtoneArgs) -> AppResult<Value> {
+    let ringing = tokio::task::spawn_blocking(move || {
+        if args.play {
+            crate::voice::ring::ring_from_page()
+        } else {
+            crate::voice::ring::silence_from_page();
+            false
+        }
+    })
+    .await
+    .unwrap_or(false);
+    Ok(json!({ "ringing": ringing }))
 }

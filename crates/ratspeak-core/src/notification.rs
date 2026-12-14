@@ -81,6 +81,9 @@ pub trait NativeNotifier: Send + Sync {
     fn notify(&self, notification: NativeNotification);
     /// Removes every alert this app still shows, where the platform allows.
     fn withdraw_all(&self);
+    /// This fork: removes the alert with this id, where the platform allows
+    /// (an incoming call's, once it stops ringing).
+    fn withdraw(&self, _notification_id: i32) {}
 }
 
 pub struct NoopNotifier;

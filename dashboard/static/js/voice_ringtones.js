@@ -48,12 +48,55 @@
     var masterGain = null;
     var nativeRingtoneActive = false;
     var handlers = {};
+    // This fork: the iPhone rings an incoming call natively (alert_sound.rs).
+    var iosRingtoneActive = false;
+    var MESSAGE_ALERT_GAP_MS = 2000;
+    var lastMessageAlertAt = 0;
 
     function _androidRingtoneBridge() {
         if (!window.RatspeakAndroid) return null;
         if (typeof window.RatspeakAndroid.playCallRingtone !== 'function') return null;
         if (typeof window.RatspeakAndroid.stopCallRingtone !== 'function') return null;
         return window.RatspeakAndroid;
+    }
+
+    // This fork: on the iPhone, Rust rings an incoming call itself (an
+    // AVAudioPlayer, audible with the silent switch on and in the
+    // background, with vibration: crates/ratspeak-runtime/src/alert_sound.rs
+    // and voice/ring.rs). Web Audio in WKWebView follows the silent switch
+    // and stays suspended without a tap, so it rang nothing there. The
+    // outgoing ringback and the timeout cue stay on Web Audio.
+    function _iosRingtoneBridge() {
+        if (typeof isIOS !== 'function' || !isIOS()) return false;
+        if (typeof isTauriMobile !== 'function' || !isTauriMobile()) return false;
+        return typeof window.RS.invoke === 'function';
+    }
+
+    function _iosRingtone(play) {
+        return window.RS.invoke('voice_ringtone', { args: { play: !!play } }).then(function(result) {
+            return !!(result && result.ringing);
+        }).catch(function(err) {
+            window.RS.diag('warn', '[ringtone] native iOS ringtone failed:', err);
+            return false;
+        });
+    }
+
+    function _stopIosRingtone() {
+        if (!iosRingtoneActive) return;
+        iosRingtoneActive = false;
+        _iosRingtone(false);
+    }
+
+    // A message outside the open chat while the app is open: on the iPhone a
+    // sound and a vibration, as a notification gives (Rust skips it with
+    // notifications off). Elsewhere nothing changes.
+    function messageAlert() {
+        if (!_iosRingtoneBridge()) return false;
+        var now = Date.now();
+        if (now - lastMessageAlertAt < MESSAGE_ALERT_GAP_MS) return false;
+        lastMessageAlertAt = now;
+        window.RS.invoke('message_alert').catch(function() {});
+        return true;
     }
 
     function _ringCtx() {
@@ -146,6 +189,7 @@
     }
 
     function _stopNativeRingtone() {
+        _stopIosRingtone();
         var bridge = _androidRingtoneBridge();
         if (!bridge || !nativeRingtoneActive) return;
         nativeRingtoneActive = false;
@@ -297,6 +341,25 @@
         if (_startNativeRingtone(mode)) {
             return;
         }
+        if (mode === 'incoming' && _iosRingtoneBridge()) {
+            iosRingtoneActive = true;
+            _iosRingtone(true).then(function(ringing) {
+                var current = sequenceId === id && activeMode === mode && activeToken === token;
+                if (!current) {
+                    // Stopped meanwhile: make sure a late start does not ring on.
+                    if (ringing && !iosRingtoneActive) _iosRingtone(false);
+                    return;
+                }
+                if (ringing) return;
+                iosRingtoneActive = false;
+                _startWebRingtone(mode, token, id);
+            });
+            return;
+        }
+        _startWebRingtone(mode, token, id);
+    }
+
+    function _startWebRingtone(mode, token, id) {
         _ensureAudio().then(function(ok) {
             if (sequenceId !== id || activeMode !== mode || activeToken !== token) return;
             if (!ok || !_startBufferRingtone(mode)) {
@@ -350,6 +413,7 @@
             start(desired.mode, desired.call);
         },
         stop: stop,
+        messageAlert: messageAlert,
         sequenceLengthMs: _sequenceLengthMs
     };
 })();

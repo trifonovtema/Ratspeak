@@ -36,6 +36,7 @@ use crate::state::{ActivityRequestFence, AppState};
 pub mod guard; // This fork: a normal call never runs over a LoRa radio.
 pub mod lora; // This fork: voice over a LoRa radio.
 mod ptt;
+pub mod ring; // This fork: an incoming call rings on the iPhone from here.
 pub mod route; // This fork: the loud speaker or the earpiece on a phone.
 pub mod settings; // This fork: Settings › Voice.
 
@@ -471,6 +472,7 @@ pub async fn call_identity(state: &Arc<AppState>, remote_identity: [u8; 16]) -> 
 
 pub async fn answer(state: &Arc<AppState>, expected_link_id: [u8; 16]) -> VoiceResult<Value> {
     ensure_voice_service_started(state).await?;
+    ring::end(state); // This fork: the ring stops before the call's audio starts.
     let tx =
         voice_control_tx(state).ok_or_else(|| "LXST voice service is not running".to_string())?;
     let active = request_answer(&tx, expected_link_id)
@@ -484,6 +486,7 @@ pub async fn answer(state: &Arc<AppState>, expected_link_id: [u8; 16]) -> VoiceR
 }
 
 pub async fn hangup(state: &Arc<AppState>) -> VoiceResult<Value> {
+    ring::end(state); // This fork: declining stops the ring at once.
     if voice_control_tx(state).is_none() {
         release_call_audio(state);
         return Ok(json!({ "ok": true, "running": false }));
@@ -697,7 +700,8 @@ fn raise_incoming_call_alert(
             crate::read_contact_label(&state, &remote_lxmf_destination, &identity_id).await
         };
         let _lifecycle = state.identity_switch_lock.lock_routine().await;
-        if service.is_current(&state) {
+        // This fork: not for a call that stopped ringing meanwhile (voice/ring.rs).
+        if service.is_current(&state) && ring::still_ringing(link_id) {
             notify_incoming_call_if_background(&state, &label, link_id);
         }
     })
@@ -716,6 +720,7 @@ fn notify_incoming_call_if_background(state: &AppState, label: &str, link_id: [u
         format!("Incoming call from {label}"),
         "Tap to open Ratspeak",
         format!("lxst:{link_hex}"),
+        // This fork: voice/ring.rs withdraws it by this id when the call stops ringing.
         crate::stable_notification_id(&link_hex, 3_000_000),
     ));
 }
@@ -1165,6 +1170,7 @@ async fn drive_voice_events(
                     lxst_telephony::CallLinkClose::PeerClosed => "peer",
                     lxst_telephony::CallLinkClose::LinkLost => "link_lost",
                 });
+                ring::on_terminated(&state, link_id); // This fork: the caller gave up.
                 if suppressed_call_links.remove(&link_id) {
                     continue;
                 }
@@ -1207,6 +1213,8 @@ async fn drive_voice_events(
                     &mut suppressed_call_links,
                 )
                 .await;
+                // This fork: the ring stops once its call no longer rings.
+                ring::on_snapshot(&state, &snapshot);
                 if snapshot
                     .active_call
                     .as_ref()
@@ -1345,6 +1353,7 @@ async fn drive_voice_events(
                 }
             }
             TelephonyServiceEvent::Stopped => {
+                ring::end(&state); // This fork
                 release_call_audio(&state);
                 stop_audio_session(audio_session.take(), &control_tx).await;
                 profile_adaptation.reset();
@@ -1389,6 +1398,7 @@ async fn drive_voice_events(
     }
 
     ptt::clear();
+    ring::end(&state); // This fork
     release_call_audio(&state);
     stop_audio_session(audio_session.take(), &control_tx).await;
 }
@@ -1418,6 +1428,7 @@ async fn surface_incoming_call(
         "remote_identity": hex::encode(remote_identity),
         "remote_lxmf_destination": remote_lxmf_destination.clone(),
     });
+    ring::begin(link_id); // This fork: rings on the iPhone, in the background too.
     raise_incoming_call_alert(state, service, remote_lxmf_destination, link_id);
     state.emit_to_all("voice_incoming_call", payload.clone());
     state.emit_to_all("voice_call_update", payload);
@@ -5210,6 +5221,7 @@ mod tests {
     #[derive(Default)]
     struct RecordingNotifier {
         notifications: StdMutex<Vec<NativeNotification>>,
+        withdrawn: StdMutex<Vec<i32>>, // This fork
     }
 
     impl NativeNotifier for RecordingNotifier {
@@ -5217,6 +5229,9 @@ mod tests {
             self.notifications.lock().unwrap().push(notification);
         }
         fn withdraw_all(&self) {}
+        fn withdraw(&self, notification_id: i32) {
+            self.withdrawn.lock().unwrap().push(notification_id);
+        }
     }
 
     fn make_notification_state(notifier: Arc<RecordingNotifier>) -> AppState {
@@ -5258,6 +5273,7 @@ mod tests {
         );
         let service = VoiceSession::current(&state);
 
+        ring::begin([0x77; 16]); // This fork: the call rings (voice/ring.rs).
         raise_incoming_call_alert(
             &state,
             &service,
@@ -5277,6 +5293,32 @@ mod tests {
             Some("lxst:77777777777777777777777777777777")
         );
 
+        // This fork: its alert goes when the call stops ringing.
+        ring::on_terminated(&state, [0x77; 16]);
+        assert_eq!(
+            *notifier.withdrawn.lock().unwrap(),
+            vec![seen[0].notification_id.unwrap()]
+        );
+        ring::on_terminated(&state, [0x77; 16]);
+        assert_eq!(
+            notifier.withdrawn.lock().unwrap().len(),
+            1,
+            "withdrawn once"
+        );
+
+        // This fork: a call that stopped ringing before its alert was due
+        // raises none.
+        raise_incoming_call_alert(
+            &state,
+            &service,
+            remote_lxmf_destination.clone(),
+            [0x77; 16],
+        )
+        .await
+        .unwrap();
+        assert_eq!(notifier.notifications.lock().unwrap().len(), 1);
+
+        ring::begin([0x78; 16]);
         let transition = state.identity_switch_lock.lock().await;
         let alert =
             raise_incoming_call_alert(&state, &service, remote_lxmf_destination, [0x78; 16]);
@@ -5288,6 +5330,7 @@ mod tests {
             1,
             "an ended session's call alerted"
         );
+        ring::end(&state);
     }
 
     #[test]

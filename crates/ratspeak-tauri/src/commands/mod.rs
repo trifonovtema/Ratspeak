@@ -3,6 +3,7 @@
 //! delegate blocking work to `db::spawn_db` or a worker task.
 
 pub mod activity;
+pub mod alerts; // This fork: the iPhone's message sound.
 pub mod ble;
 pub mod channel_hub;
 pub mod channels;

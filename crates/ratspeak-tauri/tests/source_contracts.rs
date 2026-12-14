@@ -12443,3 +12443,40 @@ fn phones_choose_the_speaker_or_the_earpiece() {
     let rules = read("src-tauri/gen/android/app/proguard-rules.pro");
     assert!(rules.contains("-keep class org.ratspeak.android.RatspeakAudioRoute { *; }"));
 }
+
+// This fork: the iPhone rings an incoming call by itself, in the background
+// too, and sounds a message that arrives while the app is open
+// (crates/ratspeak-runtime/src/alert_sound.rs, voice/ring.rs).
+#[test]
+fn the_iphone_rings_calls_and_sounds_messages_natively() {
+    let root = repo_root();
+    let read = |path: &str| read_source(root.join(path)).expect(path);
+    let voice_rs = read("crates/ratspeak-runtime/src/voice.rs");
+    assert!(voice_rs.contains("ring::begin(link_id);"));
+    assert!(voice_rs.contains("ring::on_snapshot(&state, &snapshot);"));
+    assert!(voice_rs.contains("ring::on_terminated(&state, link_id);"));
+    assert!(voice_rs.contains("if service.is_current(&state) && ring::still_ringing(link_id)"));
+    let answer = voice_rs
+        .find("pub async fn answer(")
+        .expect("answer exists");
+    assert!(
+        voice_rs[answer..].find("ring::end(state);").unwrap()
+            < voice_rs[answer..].find("request_answer(").unwrap()
+    );
+    let ios = read("crates/ratspeak-runtime/src/platform_ios.rs");
+    assert!(ios.contains("pub mod alert;"));
+    assert!(ios.contains("alert::RING_SESSION.lock()"));
+    let alert = read("crates/ratspeak-runtime/src/platform_ios/alert.rs");
+    assert!(alert.contains("c\"AVAudioSessionCategoryPlayback\""));
+    assert!(alert.contains("setNumberOfLoops: -1isize"));
+    assert!(alert.contains("AudioServicesPlaySystemSound(SYSTEM_SOUND_VIBRATE)"));
+    let notifier = read("crates/ratspeak-tauri/src/notifier.rs");
+    assert!(notifier.contains("alert_sound::notification_sound(call)"));
+    assert!(notifier.contains(".remove_active(vec![notification_id])"));
+    let lib = read("src-tauri/src/lib.rs");
+    assert!(lib.contains("voice_radio::voice_ringtone,"));
+    assert!(lib.contains("commands::alerts::message_alert,"));
+    let ringtones = read("dashboard/static/js/voice_ringtones.js");
+    assert!(ringtones.contains("RS.invoke('voice_ringtone', { args: { play: !!play } })"));
+    assert!(ringtones.contains("window.RS.invoke('message_alert')"));
+}
