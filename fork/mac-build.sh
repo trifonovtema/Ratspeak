@@ -5,6 +5,8 @@
 #   make mac          debug build  (or: bash fork/mac-build.sh)
 #   make mac-release  release build, to hand out (or: bash fork/mac-build.sh release)
 #
+# The app lands in dist/debug/ or dist/release/ of this checkout.
+#
 # It keeps its data apart from the official app (its own bundle id). Run it:
 #   make mac-run                         its own data
 #   make mac-run-test                    a second copy on the test profile ../dev-data
@@ -36,4 +38,15 @@ bash ../dashboard/build-css.sh
 unset TAURI_CONFIG TAURI_DEV_HOST
 CONFIG=$(python3 -I -c 'import json,sys; print(json.dumps({"identifier": sys.argv[1], "productName": sys.argv[2]}))' "$APP_ID" "$APP_NAME")
 cargo tauri build ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"} --bundles app --config "$CONFIG" -- --locked
-echo "App: $APP_DIR/target/$PROFILE/bundle/macos/$APP_NAME.app  (version $RATSPEAK_DISPLAY_VERSION)"
+
+# Cargo's build folder may be shared by several checkouts (a target-dir in a
+# parent folder's .cargo/config.toml), where the next build elsewhere replaces
+# the bundle. Keep this checkout's own copy in dist/<profile>/.
+TARGET_DIR=$(cargo metadata --format-version 1 --no-deps --locked |
+  python3 -I -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
+BUNDLE=$TARGET_DIR/$PROFILE/bundle/macos/$APP_NAME.app
+OUT=$REPO/dist/$PROFILE/$APP_NAME.app
+mkdir -p "$(dirname "$OUT")"
+rm -rf "$OUT"
+ditto "$BUNDLE" "$OUT"
+echo "App: $OUT  (version $RATSPEAK_DISPLAY_VERSION)"

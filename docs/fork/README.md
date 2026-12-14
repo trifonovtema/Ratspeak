@@ -306,11 +306,18 @@ says so.
 ## Mac
 
 ```bash
-make mac         # builds src-tauri/target/debug/bundle/macos/Tema Ratspeak.app
+make mac         # builds dist/debug/Tema Ratspeak.app
 make mac-run     # starts it
 make mac-release # a release build, to hand out (the website):
-                 # src-tauri/target/release/bundle/macos/Tema Ratspeak.app
+                 # dist/release/Tema Ratspeak.app
 ```
+
+The app is copied out of Cargo's build folder into this checkout's `dist/`,
+because that folder may be shared: a `.cargo/config.toml` in a parent folder
+can point every checkout and worktree at one `target-dir`, so a new worktree
+reuses the dependencies already built (each separate `target` takes 50-80 GB).
+There, builds in two checkouts at once wait for each other, and the bundle in
+the shared folder is whichever was built last; `dist/` keeps this checkout's.
 
 `make mac-release` builds the same app (same name, bundle id and data) without
 debug: smaller and faster, and slower to build. It is signed ad hoc only, not

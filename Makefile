@@ -2,7 +2,7 @@
 # Run "make help" for the list.
 
 APP_NAME ?= Tema Ratspeak
-MAC_APP  := src-tauri/target/debug/bundle/macos/$(APP_NAME).app
+MAC_APP  := dist/debug/$(APP_NAME).app
 TEST_PROFILE ?= $(abspath ..)/dev-data
 
 .PHONY: help deps css mac mac-release mac-run mac-run-test ios android android-install \
