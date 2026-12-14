@@ -138,17 +138,35 @@
     }
 
     // The click that ends a long press must not land on what opened under
-    // it (a phone's sheet). The record button's own click is already
-    // ignored by voice_memos.js.
-    function _swallowNextClick() {
+    // it (a phone's sheet), however long the finger stays down: clicks are
+    // ignored until that pointer lifts, and briefly after. A new press
+    // ends this at once, so a tap in the menu always counts. The record
+    // button's own click is already ignored by voice_memos.js.
+    var SWALLOW_AFTER_RELEASE_MS = 400;
+    function _swallowClicksUntilRelease(pointerId) {
         if (typeof document === 'undefined' || !document.addEventListener) return;
+        var timer = null;
         function swallow(event) {
             if (_record && event.target && (event.target === _record || (_record.contains && _record.contains(event.target)))) return;
             event.preventDefault();
             event.stopPropagation();
         }
+        function mine(e) { return pointerId == null || e.pointerId == null || e.pointerId === pointerId; }
+        function released(e) {
+            if (!mine(e) || timer) return;
+            timer = setTimeout(stop, SWALLOW_AFTER_RELEASE_MS);
+        }
+        function stop() {
+            clearTimeout(timer);
+            document.removeEventListener('click', swallow, true);
+            window.removeEventListener('pointerup', released, true);
+            window.removeEventListener('pointercancel', released, true);
+            window.removeEventListener('pointerdown', stop, true);
+        }
         document.addEventListener('click', swallow, true);
-        setTimeout(function() { document.removeEventListener('click', swallow, true); }, 400);
+        window.addEventListener('pointerup', released, true);
+        window.addEventListener('pointercancel', released, true);
+        window.addEventListener('pointerdown', stop, true);
     }
 
     function _endPress() {
@@ -168,7 +186,7 @@
         // A press while the menu is open only closes it.
         if (_menu && !_menu.closed) { _menu.close(null); return true; }
         resolve(true);
-        var press = { id: event && event.pointerId, x: (event && event.clientX) || 0, y: (event && event.clientY) || 0, held: false, off: [] };
+        var press = { id: event && event.pointerId, x: (event && event.clientX) || 0, y: (event && event.clientY) || 0, off: [] };
         function on(target, name, fn, capture) {
             target.addEventListener(name, fn, capture);
             press.off.push(function() { target.removeEventListener(name, fn, capture); });
@@ -189,7 +207,7 @@
         on(window, 'blur', function() { _endPress(); });
         press.timer = setTimeout(function() {
             _endPress();
-            _swallowNextClick();
+            _swallowClicksUntilRelease(press.id);
             if (typeof haptic === 'function') haptic('medium');
             openMenu();
         }, _holdMs());
@@ -201,7 +219,8 @@
     // long press: the menu, never the browser's.
     function _contextMenu(event) {
         event.preventDefault();
-        if (_press) { _endPress(); _swallowNextClick(); }
+        var held = _endPress();
+        if (held) _swallowClicksUntilRelease(held.id);
         else resolve();
         openMenu();
     }

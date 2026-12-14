@@ -111,7 +111,7 @@ function settle() { return new Promise(function(resolve) { setImmediate(resolve)
 function start() { started += 1; }
 function openMenus() { return menus.filter(function(m) { return !m.closed; }); }
 function closeMenus() { openMenus().forEach(function(m) { m.close(); }); }
-function noPressLeft() { assert.strictEqual(win.count('pointerup') + win.count('pointermove') + win.count('scroll'), 0, 'the press lets go of the window'); }
+function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count('scroll') + win.count('blur'), 0, 'the press lets go of the window'); }
 
 (async function run() {
     assert(index.indexOf('/static/js/voice_memo_format.js?v=ui-20260924-4') !== -1);
@@ -166,16 +166,31 @@ function noPressLeft() { assert.strictEqual(win.count('pointerup') + win.count('
     assert.strictEqual(menu.opts.items.map(function(i) { return i.label; }).join(), 'Opus,Codec2 700C,Auto');
     assert.strictEqual(menu.opts.items.map(function(i) { return i.checked; }).join(), 'false,false,true');
     assert(/Now: Codec2 700C/.test(menu.opts.items[2].hint), 'Auto says what it picks here');
+    noPressLeft();
+    // The click that ends it does not land on the sheet that opened under
+    // it, however long the finger stays down.
+    elapse(5000);
+    var swallowed = doc.fire('click', { target: {} });
+    assert(swallowed.prevented && swallowed.stopped, 'still held: clicks are ignored');
+    win.fire('pointerup', { pointerId: 4 });
     win.fire('pointerup', { pointerId: 3 });
     assert.strictEqual(started, 1, 'releasing a long press does not record');
-    noPressLeft();
-    // The click that ends it does not land on the sheet that opened under it.
-    var swallowed = doc.fire('click', { target: {} });
-    assert(swallowed.prevented && swallowed.stopped);
+    swallowed = doc.fire('click', { target: {} });
+    assert(swallowed.prevented, 'the click right after the release is ignored');
     var own = doc.fire('click', { target: record });
     assert(!own.prevented, 'the record button\'s own click is left to voice_memos.js');
     elapse(400);
+    assert.strictEqual(doc.count('click') + win.count('pointerup') + win.count('pointerdown'), 0, 'then clicks count again');
+    assert(!doc.fire('click', { target: {} }).prevented);
+    closeMenus();
+
+    // A new press (a tap in the menu) counts at once, even if the release was missed.
+    format.press({ pointerId: 7, clientX: 10, clientY: 10 }, start);
+    elapse(500);
+    assert.strictEqual(openMenus().length, 1);
+    win.fire('pointerdown', { pointerId: 8 });
     assert.strictEqual(doc.count('click'), 0);
+    assert(!doc.fire('click', { target: {} }).prevented);
 
     // A press while the menu is open only closes it.
     format.press({ pointerId: 4, clientX: 0, clientY: 0 }, start);
