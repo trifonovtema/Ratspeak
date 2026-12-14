@@ -441,8 +441,9 @@ What the fork changes:
   toast says what it means (for Auto, what it picks for this contact
   now). A long press never records: a short press records when it is
   released, and Enter or Space records at once. While the format is not
-  Opus, a small badge on the microphone says "700C" or "A", and its name
-  says the format and "long press to change". The app decides again
+  Opus, a small badge on the microphone says "700C" or "A" and its name
+  says the format. Its tooltip and screen-reader description say how to
+  change it, for Opus too. The app decides again
   when recording starts. A 700C message is at most 15 s
   (`voice_memo/compact.rs`): the timer counts to 0:15 and the recording
   stops there for review, with a toast saying why. Settings key

@@ -24,6 +24,8 @@
     var NAMES = { opus: 'Opus', c2: 'Codec2 700C', auto: 'Auto' };
     var BADGES = { c2: '700C', auto: 'A' };
     var RECORD_LABEL = 'Record a voice message';
+    // Read after the name by screen readers; the button itself records.
+    var HOW_TO_CHANGE = 'Long press or press the menu key to change the format.';
 
     var _choice = 'opus';
     var _resolved = null;   // audio_mode picked for _resolvedFor
@@ -43,8 +45,12 @@
 
     // The record button's name: the format, when it is not Opus.
     function label(choice) {
-        if (!BADGES[choice]) return RECORD_LABEL;
-        return RECORD_LABEL + ' (' + NAMES[choice] + '). Long press to change the format.';
+        return BADGES[choice] ? RECORD_LABEL + ' (' + NAMES[choice] + ')' : RECORD_LABEL;
+    }
+
+    // Its tooltip says how to change the format, Opus included.
+    function title(choice) {
+        return label(choice) + '. Long press or right-click to change the format.';
     }
 
     // What the menu says under each format; for Auto, what it picks here.
@@ -57,9 +63,9 @@
 
     function _render() {
         if (!_record) return;
-        var text = label(_choice);
-        _record.setAttribute('aria-label', text);
-        _record.title = text;
+        _record.setAttribute('aria-label', label(_choice));
+        _record.setAttribute('aria-description', HOW_TO_CHANGE);
+        _record.title = title(_choice);
         if (_badge) {
             _badge.textContent = BADGES[_choice] || '';
             _badge.hidden = !BADGES[_choice];
@@ -234,7 +240,6 @@
         _badge.setAttribute('aria-hidden', 'true');
         _badge.hidden = true;
         record.appendChild(_badge);
-        record.setAttribute('aria-haspopup', 'menu');
         record.addEventListener('contextmenu', _contextMenu);
         record.addEventListener('keydown', function(event) {
             if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
@@ -253,6 +258,7 @@
 
     window.RS.voiceMemoFormat = {
         label: label,
+        title: title,
         hint: hint,
         resolve: resolve,
         choose: choose,

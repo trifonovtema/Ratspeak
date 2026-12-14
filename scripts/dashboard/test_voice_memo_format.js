@@ -123,9 +123,11 @@ function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count
     vm.runInContext(source, context);
     var format = context.RS.voiceMemoFormat;
 
-    // Opus, the default, shows nothing extra.
+    // Opus, the default, shows nothing extra; its tooltip still says how to change it.
     assert.strictEqual(format.label('opus'), 'Record a voice message');
-    assert.strictEqual(format.label('c2'), 'Record a voice message (Codec2 700C). Long press to change the format.');
+    assert.strictEqual(format.label('c2'), 'Record a voice message (Codec2 700C)');
+    assert.strictEqual(format.title('opus'), 'Record a voice message. Long press or right-click to change the format.');
+    assert.strictEqual(format.title('auto'), 'Record a voice message (Auto). Long press or right-click to change the format.');
     assert(/Now: Codec2 700C/.test(format.hint('auto', 3)));
     assert(/Now: Opus/.test(format.hint('auto', 16)));
     assert(!/Now:/.test(format.hint('auto', null)));
@@ -134,12 +136,14 @@ function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count
     var badge = record.children[0];
     assert.strictEqual(badge.className, 'voice-memo-format-badge');
     assert.strictEqual(badge.attrs['aria-hidden'], 'true');
-    assert.strictEqual(record.attrs['aria-haspopup'], 'menu');
+    assert(!('aria-haspopup' in record.attrs), 'activating the button records; it does not open a menu');
+    assert.strictEqual(record.attrs['aria-description'], 'Long press or press the menu key to change the format.');
+    assert.strictEqual(record.title, format.title('opus'), 'Opus says how to change it too');
     await settle();
     assert(!badge.hidden);
     assert.strictEqual(badge.textContent, 'A');
-    assert(/\(Auto\)\. Long press to change the format\./.test(record.attrs['aria-label']));
-    assert.strictEqual(record.title, record.attrs['aria-label']);
+    assert.strictEqual(record.attrs['aria-label'], 'Record a voice message (Auto)');
+    assert.strictEqual(record.title, format.title('auto'));
     assert.strictEqual(format.mount(), false, 'mounted once');
     assert.strictEqual(record.children.length, 1);
 
