@@ -126,14 +126,46 @@
         return names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more';
     }
 
-    // While held: red waves leave the button like the announce ring (nav.js),
-    // closer together as the hold goes on, and the button counts 3, 2, 1, a
-    // light tap on each number; at the end a double burst and a strong
-    // vibration. Let go early and the waves fade. Reduced motion keeps the
-    // numbers and the taps, without waves.
+    // While held: the announce hold (nav.js) in red, a ring that grows and
+    // fills around the button, and the button counts 3, 2, 1 with a light tap
+    // on each number. At two seconds three big red waves spread out like a
+    // sent announce, with a strong vibration. Let go early and the ring
+    // fades. Reduced motion keeps the numbers and the taps, without rings.
+    var RING_R = 55;
+    var RING_C = 2 * Math.PI * RING_R;
+    var SVG_NS = 'http://www.w3.org/2000/svg';
     function tap(kind) {
         if (typeof haptic === 'function') haptic(kind);
         else if (navigator.vibrate) navigator.vibrate(kind === 'heavy' ? 40 : 12);
+    }
+    function circlePath(seed) {
+        if (typeof _wobbleCirclePath === 'function') return _wobbleCirclePath(RING_R, seed);
+        return 'M' + (60 - RING_R) + ' 60a' + RING_R + ' ' + RING_R + ' 0 1 0 ' + (2 * RING_R) + ' 0a' + RING_R + ' ' + RING_R + ' 0 1 0 ' + (-2 * RING_R) + ' 0Z';
+    }
+    // Three rings from the button's centre, as a sent announce does.
+    function burst(cx, cy) {
+        var overlay = document.createElement('div');
+        overlay.className = 'announce-overlay';
+        overlay.setAttribute('aria-hidden', 'true');
+        overlay.style.setProperty('--ring-cx', cx + 'px');
+        overlay.style.setProperty('--ring-cy', cy + 'px');
+        for (var i = 0; i < 3; i++) {
+            var ring = document.createElement('div');
+            ring.className = 'announce-ring';
+            ring.style.animationDelay = (i * 0.2) + 's';
+            var svg = document.createElementNS(SVG_NS, 'svg');
+            svg.setAttribute('viewBox', '0 0 120 120');
+            var path = document.createElementNS(SVG_NS, 'path');
+            path.setAttribute('d', circlePath(i));
+            path.setAttribute('fill', 'none');
+            path.setAttribute('stroke', 'var(--status-error)');
+            path.setAttribute('stroke-width', '2.5');
+            svg.appendChild(path);
+            ring.appendChild(svg);
+            overlay.appendChild(ring);
+        }
+        document.body.appendChild(overlay);
+        setTimeout(function() { overlay.remove(); }, 2500);
     }
     function holdEffect(button) {
         var label = typeof button.querySelector === 'function' ? button.querySelector('.sos-btn-text, .sos-tab-mark') : null;
@@ -142,42 +174,49 @@
         var stop = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
         var still = !document.body || typeof document.createElement !== 'function' || typeof button.getBoundingClientRect !== 'function' ||
             (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-        var layer = null;
-        var box = null;
+        var ring = null;
+        var arc = null;
+        var cx = 0;
+        var cy = 0;
         if (!still) {
-            layer = document.createElement('div');
-            layer.className = 'sos-waves';
-            layer.setAttribute('aria-hidden', 'true');
-            document.body.appendChild(layer);
-            box = button.getBoundingClientRect();
-        }
-        function wave(burst) {
-            if (!layer) return;
-            var w = document.createElement('div');
-            w.className = 'sos-wave' + (burst ? ' sos-wave--burst' : '');
-            w.style.left = box.left + 'px';
-            w.style.top = box.top + 'px';
-            w.style.width = box.width + 'px';
-            w.style.height = box.height + 'px';
-            layer.appendChild(w);
-            setTimeout(function() { w.remove(); }, burst ? 1200 : 1000);
+            var box = button.getBoundingClientRect();
+            cx = box.left + box.width / 2;
+            cy = box.top + box.height / 2;
+            ring = document.createElement('div');
+            ring.className = 'hold-ring hold-ring--sos';
+            ring.setAttribute('aria-hidden', 'true');
+            ring.style.left = cx + 'px';
+            ring.style.top = cy + 'px';
+            ring.innerHTML =
+                '<svg viewBox="0 0 120 120">' +
+                    '<circle class="hold-ring-track" cx="60" cy="60" r="' + RING_R + '"/>' +
+                    '<circle class="hold-ring-arc" cx="60" cy="60" r="' + RING_R + '" stroke-dasharray="' + RING_C + '" ' +
+                        'stroke-dashoffset="' + RING_C + '" transform="rotate(-90 60 60)"/>' +
+                '</svg>';
+            document.body.appendChild(ring);
+            arc = ring.querySelector('.hold-ring-arc');
         }
         var started = Date.now();
         var shown = 0;
-        var nextWave = 0;
+        var primed = false;
         var frame = null;
         function step() {
-            var elapsed = Date.now() - started;
-            var progress = Math.min(elapsed / HOLD_MS, 1);
+            var progress = Math.min((Date.now() - started) / HOLD_MS, 1);
             var number = 3 - Math.min(2, Math.floor(progress * 3));
             if (number !== shown && progress < 1) {
                 shown = number;
                 if (label) label.textContent = String(number);
                 tap('light');
             }
-            if (elapsed >= nextWave && progress < 1) {
-                wave(false);
-                nextWave = elapsed + 520 - 380 * progress;
+            if (ring) {
+                ring.style.opacity = '1';
+                // Starts just outside the button and grows, as the announce ring does.
+                ring.style.setProperty('--hold-progress', 0.85 + 0.45 * (1 - Math.pow(1 - progress, 3)));
+                arc.setAttribute('stroke-dashoffset', String(RING_C * (1 - progress)));
+                if (!primed && progress >= 0.9) {
+                    primed = true;
+                    ring.classList.add('threshold-reached');
+                }
             }
             if (progress < 1) frame = next(step);
         }
@@ -186,16 +225,17 @@
             end: function(cancelled) {
                 if (frame) stop(frame);
                 if (label) label.textContent = text;
-                if (!cancelled) {
-                    tap('heavy');
-                    wave(true);
-                    setTimeout(function() { wave(true); }, 140);
-                    if (layer) setTimeout(function() { layer.remove(); }, 1400);
+                if (!cancelled) tap('heavy');
+                if (!ring) return;
+                var gone = ring;
+                ring = null;
+                if (cancelled) {
+                    gone.classList.add('cancelling');
+                    setTimeout(function() { gone.remove(); }, 120);
                     return;
                 }
-                if (!layer) return;
-                layer.classList.add('is-fading');
-                setTimeout(function() { layer.remove(); }, 220);
+                gone.remove();
+                burst(cx, cy);
             }
         };
     }

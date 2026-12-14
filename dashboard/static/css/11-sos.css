@@ -3,18 +3,13 @@
 .sos-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .sos-card-sub { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
 
-/* Held for two seconds, counting 3, 2, 1 among red waves (sos.js holdEffect), then the countdown opens. */
+/* Held for two seconds, counting 3, 2, 1 inside the announce hold ring in red (sos.js holdEffect), then the countdown opens. */
 .sos-btn { position: relative; display: inline-grid; flex: none; place-items: center; width: 72px; height: 72px; padding: 0; border: 0; border-radius: 50%; background: var(--status-error); color: var(--on-overlay); box-shadow: 0 0 0 4px rgba(var(--status-error-rgb), 0.2), var(--shadow-hover); font: inherit; font-size: var(--text-lg); font-weight: 700; letter-spacing: .04em; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .sos-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .sos-btn:disabled, .sos-btn.is-on { opacity: .55; cursor: default; }
 .sos-btn-text { position: relative; }
-/* The hold (sos.js holdEffect): waves like the announce ring, in red, and a final double burst. */
-.sos-waves { position: fixed; inset: 0; z-index: var(--z-announce-ring); pointer-events: none; overflow: hidden; transition: opacity .2s ease-out; }
-.sos-waves.is-fading { opacity: 0; }
-.sos-wave { position: absolute; box-sizing: border-box; border: 2px solid var(--status-error); border-radius: 50%; opacity: 0; will-change: transform, opacity; animation: sos-wave .95s cubic-bezier(0.2, 0.6, 0.3, 1) forwards; }
-.sos-wave--burst { border-width: 3px; animation: sos-burst 1.15s cubic-bezier(0.2, 0.6, 0.3, 1) forwards; }
-@keyframes sos-wave { 0% { transform: scale(1); opacity: .75; } 100% { transform: scale(2.3); opacity: 0; } }
-@keyframes sos-burst { 0% { transform: scale(1); opacity: .85; } 100% { transform: scale(6); opacity: 0; } }
+/* The hold (sos.js holdEffect): the announce hold ring (12-animations.css) in red; the three rings after it come from .announce-ring with a red stroke. */
+.hold-ring--sos .hold-ring-track, .hold-ring--sos .hold-ring-arc { stroke: var(--status-error); }
 .sos-btn.is-holding .sos-btn-text, .sos-tab.is-holding .sos-tab-mark { font-variant-numeric: tabular-nums; }
 /* Phone: a red tab in the middle of the tab bar; while ours is on it dims, the bar ends it. */
 .sos-tab { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
