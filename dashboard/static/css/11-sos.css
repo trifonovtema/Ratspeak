@@ -1,4 +1,4 @@
-/* SOS (sos.js): the hold button on Home and the phone's first tab, the bar while ours is on, a contact's alarm, and their pin on the Map. */
+/* SOS (sos.js): the hold button on Home and the phone's middle tab, the bar while ours is on, a contact's alarm, and their pin on the Map. */
 .sos-card { display: flex; align-items: center; gap: 16px; }
 .sos-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .sos-card-sub { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
@@ -11,7 +11,7 @@
 .hold-ring--sos { width: 160px; height: 160px; }
 .hold-ring--sos .hold-ring-track, .hold-ring--sos .hold-ring-arc { stroke: var(--status-error); stroke-width: 4; }
 .hold-ring--sos .hold-ring-track { stroke-opacity: 0.25; }
-/* Phone: a red first tab; while ours is on it dims, the bar ends it. */
+/* Phone: a red tab in the middle of the tab bar; while ours is on it dims, the bar ends it. */
 .sos-tab { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .sos-tab-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--status-error); color: var(--on-overlay); box-shadow: 0 0 0 4px rgba(var(--status-error-rgb), 0.28), 0 2px 10px rgba(var(--status-error-rgb), 0.45); font-size: var(--text-sm); font-weight: 700; letter-spacing: .05em; }
 .sos-tab.is-holding .sos-tab-mark { transform: scale(.94); transition: transform .15s ease; }
@@ -23,14 +23,18 @@
 .sos-countdown .sos-count { margin: 0; color: var(--status-error); font-size: 4rem; font-weight: 700; line-height: 1; text-align: center; font-variant-numeric: tabular-nums; }
 .sos-contact-list { display: flex; flex-direction: column; }
 
-/* Ours is on: a red bar over every page, its button ends it. */
-.sos-bar { position: fixed; top: var(--sat); left: 0; right: 0; z-index: var(--z-dropdown); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 calc(16px + var(--sal)); box-sizing: border-box; background: var(--status-error); color: var(--on-overlay); font-size: var(--text-sm); font-weight: 600; }
+/* Ours is on: a red bar over every page, its button ends it. It sits under
+   the device's top inset, and --sat grows by its height, so every header,
+   sheet and full-screen view (they all start at --sat) begins below it and
+   its back button stays reachable. */
+:root { --sat-device: var(--sat); }
+body.sos-on { --sat: calc(var(--sat-device) + 40px); }
+.sos-bar { position: fixed; top: var(--sat-device); left: 0; right: 0; z-index: var(--z-dropdown); display: flex; align-items: center; gap: 10px; height: 40px; padding: 0 8px 0 calc(16px + var(--sal)); box-sizing: border-box; background: var(--status-error); color: var(--on-overlay); font-size: var(--text-sm); font-weight: 600; }
 .sos-bar[hidden] { display: none; }
 .sos-bar-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--on-overlay); animation: sos-pulse 1.6s ease-out infinite; }
 .sos-bar-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sos-bar-safe { min-height: 32px; margin-right: var(--sar); padding: 0 14px; border: 1px solid var(--on-overlay); border-radius: var(--radius-control); background: transparent; color: var(--on-overlay); font: inherit; font-weight: 700; cursor: pointer; }
 .sos-bar-safe:focus-visible { outline: 2px solid var(--on-overlay); outline-offset: 2px; }
-body.sos-on .app-layout { padding-top: calc(var(--sat) + 40px); }
 
 /* A contact's alarm fills the screen. */
 .ui-modal .ui-dialog.sos-alert { position: fixed; inset: 0; width: auto; max-width: none; height: auto; max-height: none; padding: var(--sat) var(--sar) var(--sab) var(--sal); border: 0; border-radius: 0; background: var(--status-error); color: var(--on-overlay); box-shadow: none; }

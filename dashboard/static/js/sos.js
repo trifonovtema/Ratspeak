@@ -4,7 +4,7 @@
 // A contact's SOS fills the screen with who, when and where, sounds an alarm,
 // and marks them on the Map page until they are safe or 72 hours pass.
 //
-// The button sits on Home on a desktop, and is the first tab of the bottom
+// The button sits on Home on a desktop, and is the middle tab of the bottom
 // bar on a phone. Settings → General chooses the emergency contacts.
 (function() {
     'use strict';
@@ -87,7 +87,7 @@
         '<p class="sos-card-sub" id="sos-card-sub"></p></div>' +
         '<button type="button" class="sos-btn" data-sos-hold aria-label="' + HOLD_LABEL + '" aria-describedby="sos-card-sub">' +
         '<span class="sos-btn-text">SOS</span></button></section>';
-    // Phone: the first tab, on every main screen.
+    // Phone: the middle tab, on every main screen.
     var TAB_HTML = '<button type="button" class="ui-tab sos-tab" id="sos-tab" data-sos-hold aria-label="' + HOLD_LABEL + '" title="Hold for SOS">' +
         '<span class="sos-tab-mark">SOS</span></button>';
 
@@ -95,7 +95,12 @@
         var head = document.querySelector('#view-dashboard .home-head');
         if (head && !document.querySelector('.sos-card')) head.insertAdjacentHTML('afterend', CARD_HTML);
         var bar = document.getElementById('bottom-bar');
-        if (bar && !document.getElementById('sos-tab')) bar.insertAdjacentHTML('afterbegin', TAB_HTML);
+        if (bar && !document.getElementById('sos-tab')) {
+            var tabs = bar.children;
+            var middle = tabs[Math.ceil(tabs.length / 2)];
+            if (middle) middle.insertAdjacentHTML('beforebegin', TAB_HTML);
+            else bar.insertAdjacentHTML('beforeend', TAB_HTML);
+        }
         Array.prototype.forEach.call(document.querySelectorAll('[data-sos-hold]'), bindHold);
         var sub = document.getElementById('sos-card-sub');
         if (sub) sub.addEventListener('click', function(e) { if (e.target.closest('[data-sos-choose]')) chooseContacts(); });
