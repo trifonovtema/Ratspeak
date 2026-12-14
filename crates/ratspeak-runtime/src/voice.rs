@@ -33,6 +33,7 @@ use crate::activity::producer::{
 use crate::db;
 use crate::state::{ActivityRequestFence, AppState};
 
+pub mod guard; // This fork: a normal call never runs over a LoRa radio.
 pub mod lora; // This fork: voice over a LoRa radio.
 mod ptt;
 pub mod route; // This fork: the loud speaker or the earpiece on a phone.
@@ -208,6 +209,7 @@ async fn start_voice_service_with_presence_update(
     let event_rx = parts.event_rx;
     let service = parts.service;
     let link_closes = service.call_link_closes(); // This fork: who ended a call.
+    guard::watch_paths(service.call_link_paths()); // This fork: no normal call over a radio.
     let (audio_control_tx, audio_control_rx) = mpsc::channel::<VoiceAudioControl>(8);
 
     let service_task = tokio::spawn(async move {
@@ -428,6 +430,7 @@ pub async fn call_identity(state: &Arc<AppState>, remote_identity: [u8; 16]) -> 
     ensure_voice_service_started(state).await?;
     // This fork: a Radio call starts as Codec2 700C, a Call as Settings › Voice says.
     let profile = lora::call_profile(state);
+    guard::refuse_normal_call(state, remote_identity, profile)?; // This fork: not over a radio.
     send_control(
         state,
         TelephonyControl::Call {
@@ -972,6 +975,17 @@ async fn drive_voice_events(
             _ = audio_recovery_tick.tick() => {
                 lora::emit_stats(&state, latest_snapshot.as_ref()); // This fork: Codec2 call counters.
                 if let Some(snapshot) = latest_snapshot.as_ref() {
+                    // This fork: a held call over a radio rings when its profile never came.
+                    guard::on_snapshot(
+                        &state,
+                        &service,
+                        &control_tx,
+                        snapshot,
+                        &mut suppressed_call_links,
+                    )
+                    .await;
+                }
+                if let Some(snapshot) = latest_snapshot.as_ref() {
                     reconcile_audio_session(
                         &state,
                         &control_tx,
@@ -1041,34 +1055,21 @@ async fn drive_voice_events(
                     continue;
                 }
 
-                // Reserve capture before stopping a memo. start_recording()
-                // checks the flag both outside and inside its lifecycle lock,
-                // so an incoming call cannot race a second microphone stream.
-                reserve_call_audio(&state);
-                if crate::voice_memo::cancel_recording(&state).await.is_err() {
-                    tracing::warn!(
-                        reason = "voice_memo_handoff_failed",
-                        "could not stop voice memo before incoming call"
-                    );
+                // This fork: a call over a radio rings only once it shows it
+                // is a Radio call (voice/guard.rs); until then nobody sees it.
+                if guard::hold_incoming(&state, link_id, remote_identity) {
+                    suppressed_call_links.insert(link_id);
+                    continue;
                 }
-                let remote_lxmf_destination = policy.remote_lxmf_destination.clone();
-                let payload = json!({
-                    "type": "incoming",
-                    "link_id": hex::encode(link_id),
-                    "remote_identity": hex::encode(remote_identity),
-                    "remote_lxmf_destination": remote_lxmf_destination.clone(),
-                });
-                raise_incoming_call_alert(&state, &service, remote_lxmf_destination, link_id);
-                state.emit_to_all("voice_incoming_call", payload.clone());
-                state.emit_to_all("voice_call_update", payload);
-                record_lxst_activity(
+                surface_incoming_call(
                     &state,
+                    &service,
                     activity_origin,
-                    LxstTransition::IncomingRinging {
-                        peer: ActivityIdentityHash::new(remote_identity),
-                        link: ActivityLinkId::new(link_id),
-                    },
-                );
+                    link_id,
+                    remote_identity,
+                    policy.remote_lxmf_destination.clone(),
+                )
+                .await;
             }
             TelephonyServiceEvent::OutgoingCallPending { remote_identity } => {
                 state.emit_to_all(
@@ -1176,6 +1177,16 @@ async fn drive_voice_events(
                 record_lxst_activity(&state, activity_origin, transition);
             }
             TelephonyServiceEvent::Snapshot(snapshot) => {
+                // This fork: rings or declines a held call over a radio, or
+                // hangs up our normal call whose Link crosses one.
+                guard::on_snapshot(
+                    &state,
+                    &service,
+                    &control_tx,
+                    &snapshot,
+                    &mut suppressed_call_links,
+                )
+                .await;
                 if snapshot
                     .active_call
                     .as_ref()
@@ -1348,15 +1359,56 @@ async fn drive_voice_events(
                     lora::record_media_received(link_id, frames);
                 }
             }
+            // This fork: the peer declined our normal call over a radio.
+            TelephonyServiceEvent::Drive(step) => {
+                guard::note_drive(&state, latest_snapshot.as_ref(), &step);
+            }
             TelephonyServiceEvent::OpusFramesReceived { .. }
-            | TelephonyServiceEvent::AudioFramesReceived { .. }
-            | TelephonyServiceEvent::Drive(_) => {}
+            | TelephonyServiceEvent::AudioFramesReceived { .. } => {}
         }
     }
 
     ptt::clear();
     release_call_audio(&state);
     stop_audio_session(audio_session.take(), &control_tx).await;
+}
+
+/// Rings an admitted incoming call: the alert, the UI and Activity.
+async fn surface_incoming_call(
+    state: &Arc<AppState>,
+    service: &VoiceSession,
+    activity_origin: ActivityRequestFence,
+    link_id: [u8; 16],
+    remote_identity: [u8; 16],
+    remote_lxmf_destination: String,
+) {
+    // Reserve capture before stopping a memo. start_recording()
+    // checks the flag both outside and inside its lifecycle lock,
+    // so an incoming call cannot race a second microphone stream.
+    reserve_call_audio(state);
+    if crate::voice_memo::cancel_recording(state).await.is_err() {
+        tracing::warn!(
+            reason = "voice_memo_handoff_failed",
+            "could not stop voice memo before incoming call"
+        );
+    }
+    let payload = json!({
+        "type": "incoming",
+        "link_id": hex::encode(link_id),
+        "remote_identity": hex::encode(remote_identity),
+        "remote_lxmf_destination": remote_lxmf_destination.clone(),
+    });
+    raise_incoming_call_alert(state, service, remote_lxmf_destination, link_id);
+    state.emit_to_all("voice_incoming_call", payload.clone());
+    state.emit_to_all("voice_call_update", payload);
+    record_lxst_activity(
+        state,
+        activity_origin,
+        LxstTransition::IncomingRinging {
+            peer: ActivityIdentityHash::new(remote_identity),
+            link: ActivityLinkId::new(link_id),
+        },
+    );
 }
 
 async fn handle_voice_audio_control(

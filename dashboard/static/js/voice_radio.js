@@ -16,6 +16,13 @@
 // An established Codec2 call shows a diagnostics line in its strip,
 // refreshed every 1.5 s by `radio_stats` updates (voice/lora/stats.rs).
 //
+// A normal Call never runs over a LoRa radio (voice/guard.rs): guardCall()
+// asks voice_call_route first, and when the contact's path starts on a radio
+// a dialog offers a Radio call instead. A call whose Link turns out to cross
+// a radio further along is hung up before it rings, and one the peer's app
+// declined for that reason, says so the same way (`radio_only` updates).
+// The callee of such a call gets a toast (`radio_only_declined`).
+//
 // Any established call (Radio or not) that ends from the other side says so:
 // "Peer hung up" when the peer's hang-up arrived, "Connection lost" when
 // Reticulum closed the Link itself (`closed_by` of a `terminated` update,
@@ -24,8 +31,9 @@
 // lxmf.js calls RS.voiceRadio at lines marked "This fork": noteUpdate() with
 // every voice_call_update, decorate() for each call strip, decorateIncoming()
 // for the incoming-call sheet, syncCallButton() for the chat header's Call,
-// actionButtonHtml()/wireActionButton() beside a contact's Call, and
-// personButtonHtml() (peer_details.js) beside the Call of a person's sheet.
+// actionButtonHtml()/wireActionButton() beside a contact's Call,
+// personButtonHtml() (peer_details.js) beside the Call of a person's sheet,
+// and guardCall() before a Call starts (_voiceStartCall).
 (function() {
     'use strict';
     window.RS = window.RS || {};
@@ -99,6 +107,76 @@
             var state = typeof lxstVoiceState === 'object' && lxstVoiceState;
             if (_radioDial === hash && state && !state.active && !state.lastDialHash) _radioDial = null;
         });
+    }
+
+    // The peer's name for the dialogs, or a plain word.
+    function _peerName(hash) {
+        if (typeof _voicePeerDisplayInfo === 'function') {
+            var info = _voicePeerDisplayInfo({ remote_lxmf_destination: hash, requested_hash: hash });
+            if (info && info.hasName) return info.name;
+        }
+        return 'This contact';
+    }
+
+    var RADIO_ONLY_REASONS = {
+        path: ' is reached over a LoRa radio. ',
+        link: ' is reached through a LoRa radio further along the way. ',
+        declined: "'s device declined the call: it is reached over a LoRa radio. "
+    };
+
+    // The dialog that offers a Radio call instead of a normal one.
+    function showRadioOnly(hash, reason) {
+        var name = _peerName(hash);
+        var message = name + (RADIO_ONLY_REASONS[reason] || RADIO_ONLY_REASONS.path) +
+            'A normal call will not fit: it would fill the radio channel for minutes. ' +
+            'A Radio call (Codec2 700C, push-to-talk) fits.';
+        if (typeof rsConfirm !== 'function') {
+            if (typeof showToast === 'function') showToast(message, 'toast-warning', 5000);
+            return Promise.resolve(false);
+        }
+        return rsConfirm({
+            title: 'Reached over radio',
+            message: message,
+            confirmText: 'Radio call',
+            cancelText: 'Cancel'
+        }).then(function(confirmed) {
+            if (!confirmed) return false;
+            return Promise.resolve(startRadioCall(hash)).then(function() { return true; });
+        });
+    }
+
+    // Before a Call: a contact reached over a LoRa radio gets the dialog
+    // instead. proceed() starts the Call; it also runs when the check fails
+    // (voice_call refuses such a call by itself).
+    function guardCall(hash, proceed) {
+        if (!hash || !window.RS || typeof RS.invoke !== 'function') return Promise.resolve(proceed());
+        return RS.invoke('voice_call_route', { args: { hash: hash } }).then(function(route) {
+            if (route && route.radio_only) return showRadioOnly(hash, 'path');
+            return proceed();
+        }, function() {
+            return proceed();
+        });
+    }
+
+    var _radioOnlyShown = null;
+
+    function _noteRadioOnly(data) {
+        var hash = data.remote_lxmf_destination || data.remote_identity;
+        if (!hash || _radioOnlyShown === data.link_id) return;
+        _radioOnlyShown = data.link_id || null;
+        // The call ends next; it was no "no answer".
+        if (typeof _voiceSuppressNoAnswerCueUntil !== 'undefined') {
+            _voiceSuppressNoAnswerCueUntil = Date.now() + 5000;
+        }
+        showRadioOnly(hash, data.by === 'declined' ? 'declined' : 'link');
+    }
+
+    function _noteRadioOnlyDeclined(data) {
+        if (typeof showToast !== 'function') return;
+        var hash = data.remote_lxmf_destination || data.remote_identity;
+        showToast('Declined a call from ' + _peerName(hash) +
+            ': it came over a LoRa radio, where a normal call does not fit. A Radio call would ring.',
+            'toast-info', 6000);
     }
 
     function _now() { return Date.now(); }
@@ -333,6 +411,8 @@
         if (!data || typeof data !== 'object') return;
         if (data.type === 'speaker_frames') _noteReceived(data);
         if (data.type === 'radio_stats') _stats = data;
+        if (data.type === 'radio_only') _noteRadioOnly(data);
+        if (data.type === 'radio_only_declined') _noteRadioOnlyDeclined(data);
         if (data.type === 'terminated' && typeof showToast === 'function') {
             // Only a call that was up: a dial or a ring that ends has its own cues.
             var ended = _active();
@@ -400,6 +480,8 @@
         isRadio: isRadio,
         codecLabel: codecLabel,
         startRadioCall: startRadioCall,
+        guardCall: guardCall,
+        showRadioOnly: showRadioOnly,
         syncCallButton: syncCallButton,
         actionButtonHtml: actionButtonHtml,
         personButtonHtml: personButtonHtml,

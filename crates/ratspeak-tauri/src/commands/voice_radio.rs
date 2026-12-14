@@ -1,21 +1,26 @@
-//! This fork: Radio call, a call over LoRa as Codec2 push-to-talk, and
-//! Settings › Voice: the voice message format (also chosen with a long press
-//! on the record button), the Calls codec and what a Radio call sends
-//! (`ratspeak_runtime::voice::lora`, `ratspeak_runtime::voice::settings`).
+//! This fork: Radio call, a call over LoRa as Codec2 push-to-talk, the
+//! check that keeps a normal call off a LoRa radio, and Settings › Voice: the
+//! voice message format (also chosen with a long press on the record button),
+//! the Calls codec and what a Radio call sends
+//! (`ratspeak_runtime::voice::lora`, `ratspeak_runtime::voice::guard`,
+//! `ratspeak_runtime::voice::settings`).
 //! And on phones, the loud speaker or the earpiece for calls, Radio calls
 //! and voice messages (`ratspeak_runtime::voice::route`).
 
 use std::sync::Arc;
 
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 use tauri::State;
 
+use crate::commands::shared::{hex_to_array16, transport_sender};
 use crate::commands::voice::{VoiceCallArgs, voice_call};
 use crate::db;
 use crate::error::{AppError, AppResult};
+use crate::helpers::validate_hex;
 use crate::state::AppState;
 use crate::voice::{route, settings};
+use ratspeak_runtime::blackhole::resolve_identity_hash;
 
 /// Calls like `voice_call`, starting as Codec2 700C push-to-talk: the
 /// callee follows, and the call never adapts up to Opus.
@@ -25,6 +30,27 @@ pub async fn voice_radio_call(
     args: VoiceCallArgs,
 ) -> AppResult<Value> {
     crate::voice::lora::radio_call(voice_call(state, args)).await
+}
+
+/// Whether a Call to this contact would go over a LoRa radio, where it does
+/// not fit: `{radio_only}`, from the first hop of the known path, or with no
+/// path from this device's running interfaces. The UI then offers a Radio
+/// call instead; `voice_call` refuses such a call too.
+#[tauri::command]
+pub async fn voice_call_route(
+    state: State<'_, Arc<AppState>>,
+    args: VoiceCallArgs,
+) -> AppResult<Value> {
+    let hash = args.hash.trim().to_ascii_lowercase();
+    let input = hex_to_array16(&hash)
+        .filter(|_| validate_hex(&hash, 32, 32))
+        .ok_or_else(|| AppError::bad_request("Voice calls require a 16-byte hash"))?;
+    let remote_identity = resolve_identity_hash(transport_sender(&state).as_ref(), input)
+        .await
+        .unwrap_or(input);
+    Ok(json!({
+        "radio_only": crate::voice::guard::radio_only_before_call(&state, remote_identity),
+    }))
 }
 
 /// Settings › Voice: `{memo, call, radio, radio_packet_ms}`. `memo` is the

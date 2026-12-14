@@ -37,7 +37,7 @@ pub(super) use stats::{
 };
 
 /// Codec2 700C, 400 ms per packet: the profile of a Radio call.
-const RADIO_PROFILE: Profile = Profile::BandwidthUltraLow;
+pub(super) const RADIO_PROFILE: Profile = Profile::BandwidthUltraLow;
 
 tokio::task_local! {
     static RADIO_CALL: bool;

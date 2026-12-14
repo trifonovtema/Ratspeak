@@ -1476,6 +1476,8 @@ pub fn run() {
                 ratspeak_tauri::commands::voice::voice_restart_speaker,
                 #[cfg(feature = "lxst-voice")] // This fork: Radio call over LoRa.
                 ratspeak_tauri::commands::voice_radio::voice_radio_call,
+                #[cfg(feature = "lxst-voice")] // This fork: no normal call over a LoRa radio.
+                ratspeak_tauri::commands::voice_radio::voice_call_route,
                 #[cfg(feature = "lxst-voice")] // This fork: Settings › Voice and the record button's format.
                 ratspeak_tauri::commands::voice_radio::voice_settings,
                 #[cfg(feature = "lxst-voice")] // This fork: Settings › Voice.

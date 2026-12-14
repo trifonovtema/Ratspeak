@@ -806,8 +806,9 @@ function _voiceCancelMemoForCall() {
     return Promise.resolve();
 }
 
-function _voiceStartCall(hash, radio) { // This fork: radio starts a Radio call (voice_radio.js).
+function _voiceStartCall(hash, radio, routeChecked) { // This fork: radio starts a Radio call (voice_radio.js).
     if (!lxstVoiceState.available || !hash) return Promise.resolve();
+    if (!radio && !routeChecked && window.RS && RS.voiceRadio && RS.voiceRadio.guardCall) return RS.voiceRadio.guardCall(hash, function() { return _voiceStartCall(hash, false, true); }); // This fork: no normal call over a LoRa radio (voice_radio.js).
     var dialToken = ++_voiceDialToken;
     _voiceHaptic('selection');
     _voiceBlockMobileNavigation(280);

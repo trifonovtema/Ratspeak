@@ -64,7 +64,10 @@ and 2400 encode and decode, a call plays every Codec2 mode it receives, and
 a Codec2 call can send another mode or longer packets
 (`SetCodec2Transmit`, for [Settings › Voice](#settings--voice)), and a
 push-to-talk release still sends the speech queued before it, with a
-shorter last packet. Its pin is rsLXST's
+shorter last packet; and a call's Link tells the path it learned (MTU and
+round trip, `call_link_paths`) and a call can carry one signal of ours
+(`SendSignal`), so a normal call stays off a radio
+([Voice over LoRa](#voice-over-lora)). Its pin is rsLXST's
 `repository` and `commit` in `release/dependency-set.json` and
 `RATSPEAK_RSLXST_REF` in both workflows; it is kept up with upstream like
 rsReticulum's (see [Keeping up with upstream](#keeping-up-with-upstream)).
@@ -133,7 +136,7 @@ ratspeak/
 | Board firmware | a LoRa radio's detail names the firmware of the board it talks to: `1.86-tema.1` for ours, `1.86` for others; needs our rsReticulum fork; see [Board firmware version](#board-firmware-version) | `crates/ratspeak-runtime/src/state.rs`, `dashboard/static/js/network_view.js`, `../rsReticulum` branch `ratspeak-fork` |
 | Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
 | About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
-| Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; a call ended from the other side says "Peer hung up" or "Connection lost" (needs our rsLXST fork, which also fixes a radio caller that sent and heard nothing); Codec2 calls buffer a second of speech or more; Settings › Voice picks the codec of voice messages (Opus by default, Auto, or Codec2 700C to 3200, also from a long press on the microphone), of Calls (Opus, Codec2 3200 or 1600) and of Radio calls (Codec2 700C, 1200 or 1300, 400 ms to 1.2 s a packet); see [Voice over LoRa](#voice-over-lora) and [Settings › Voice](#settings--voice) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-runtime/src/voice/settings.rs`, `crates/ratspeak-runtime/src/voice_memo/compact.rs`, `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js`, `dashboard/static/js/voice_settings.js` |
+| Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; a call ended from the other side says "Peer hung up" or "Connection lost" (needs our rsLXST fork, which also fixes a radio caller that sent and heard nothing); Codec2 calls buffer a second of speech or more; Settings › Voice picks the codec of voice messages (Opus by default, Auto, or Codec2 700C to 3200, also from a long press on the microphone), of Calls (Opus, Codec2 3200 or 1600) and of Radio calls (Codec2 700C, 1200 or 1300, 400 ms to 1.2 s a packet); a Call to someone reached over a LoRa radio offers a Radio call instead, and one that arrives over a radio is declined (needs our rsLXST fork); see [Voice over LoRa](#voice-over-lora) and [Settings › Voice](#settings--voice) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-runtime/src/voice/guard.rs`, `crates/ratspeak-runtime/src/voice/settings.rs`, `crates/ratspeak-runtime/src/voice_memo/compact.rs`, `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js`, `dashboard/static/js/voice_settings.js` |
 | Speaker or earpiece | on a phone, a button during a Call, a Radio call and a playing voice message puts the sound on the loud speaker or the earpiece; a Call starts at the ear, a Radio call and a voice message out loud, or as last chosen for each; headphones and Bluetooth take the sound, and the button can still force the speaker; see [Speaker or earpiece](#speaker-or-earpiece) | `crates/ratspeak-runtime/src/voice/route.rs`, `crates/ratspeak-runtime/src/platform_ios.rs`, `RatspeakAudioRoute.kt`, `dashboard/static/js/voice_route.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
@@ -415,6 +418,45 @@ What the fork changes:
   says "Incoming radio call", and the call strip "Codec2 700C ·
   push-to-talk". Command `voice_radio_call` (same arguments as
   `voice_call`).
+- **No normal call over a radio.** A Call (Opus, or Codec2 3200 or 1600)
+  sends more than a LoRa channel carries (about 3 packets a second on the
+  boards' preset) and would fill it for minutes, so it never runs when a
+  hop of the path is a LoRa radio (`voice/guard.rs`). Radio calls and voice
+  messages are never stopped.
+  - *Before the call.* When the path to the contact leaves on a radio (the
+    interface of its known path, or with no path yet a device whose only
+    running interfaces are radios, as for voice messages' Auto), pressing
+    Call opens "Reached over radio": the contact is reached over a LoRa
+    radio, a normal call will not fit, with [Radio call] and [Cancel]; there
+    is no "call anyway". Command `voice_call_route { hash }` answers
+    `{radio_only}`; `voice_call` refuses such a call by itself too.
+  - *A radio further along* (Wi-Fi to a hub, the hub to a board): only the
+    call's Link sees it. Once the Link is up, before the caller identifies
+    and so before the callee rings, the caller judges its path (rsLXST's
+    `call_link_paths()`): a Link MTU over 564 means no radio hop (every
+    relay lowers the request's offer to the interface it came in on, an
+    RNode's 508, or drops it to 500 when the next interface cannot raise
+    it); at 564 or less a handshake round trip of 450 ms or more means a
+    radio (one LoRa hop on the boards' preset takes about 0.5 s of air time
+    for the request and its proof), while a fast path through an old relay,
+    UDP or a Bluetooth peer, which also leaves 500, calls as before. An I2P
+    first hop explains a slow 500 by itself and is never stopped for it.
+    The caller hangs up and shows the same dialog.
+  - *The callee.* An incoming call whose Link shows a radio hop does not
+    ring until the caller's profile arrives (one packet after RINGING): a
+    Radio call rings, any other is declined with a fork-private LXST signal
+    (`0x52`) and REJECTED, and the callee gets a toast ("Declined a call
+    from …"). A profile that never comes rings after 10 s, as before. The
+    caller's app shows the dialog on that signal; upstream Ratspeak, tema.3
+    and older, and Python LXST (Sideband, MeshChat) ignore it and see an
+    ordinary declined call. A tema.4 caller rarely gets that far: it judges
+    the same Link first; only a callee whose own first hop is a radio on a
+    faster preset knows more than its caller.
+  - *What it cannot tell.* A faster LoRa preset (a hop under 450 ms) further
+    along passes; a relay too old for Link MTU discovery that sends the
+    request on over a radio leaves a large MTU and passes too; a slow path
+    of MTU 500 without any radio (I2P past the first hop, a Bluetooth chain
+    of several phones, a satellite link through an old relay) is stopped.
 - **Push-to-talk.** One way at a time: while the peer's speech arrives
   (and 2.5 s after its last packet: packets come up to 1.5 s apart and
   play up to 1 s later) the talk button says "Peer is talking" and waits.
