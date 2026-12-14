@@ -806,6 +806,25 @@ function _voiceCancelMemoForCall() {
     return Promise.resolve();
 }
 
+// This fork: a call runs in its conversation. Answering a call, or starting
+// one from elsewhere (a person's sheet, Peers, the Radio call dialog), opens
+// the chat with that person, where the call strip and its controls are
+// (Hold to talk in a Radio call). Nothing moves when that chat is already
+// on screen; a caller whose LXMF address is unknown has no chat to open.
+function _voiceCallConversationShown(hash) {
+    if (typeof currentView !== 'undefined' && currentView !== 'message') return false;
+    if (_canonicalConversationHash(lxmfActiveContact) !== _canonicalConversationHash(hash)) return false;
+    // A phone shows the chat itself only in its detail pane.
+    return !isCompactLayout() || document.body.classList.contains('view-chat-detail');
+}
+
+function _voiceOpenCallConversation(hash) {
+    if (!hash || typeof openConversationWith !== 'function') return false;
+    if (_voiceCallConversationShown(hash)) return false;
+    openConversationWith(hash, { focusComposer: false });
+    return true;
+}
+
 function _voiceStartCall(hash, radio, routeChecked) { // This fork: radio starts a Radio call (voice_radio.js).
     if (!lxstVoiceState.available || !hash) return Promise.resolve();
     if (!radio && !routeChecked && window.RS && RS.voiceRadio && RS.voiceRadio.guardCall) return RS.voiceRadio.guardCall(hash, function() { return _voiceStartCall(hash, false, true); }); // This fork: no normal call over a LoRa radio (voice_radio.js).
@@ -818,6 +837,7 @@ function _voiceStartCall(hash, radio, routeChecked) { // This fork: radio starts
     renderVoiceUi();
     return _voiceCancelMemoForCall().then(_voiceAfterNextPaint).then(_voiceEnsurePlaybackReady).then(_voiceEnsureMicrophonePermission).then(function() {
         if (dialToken !== _voiceDialToken || !_voiceActiveMatchesContact(hash)) return;
+        _voiceOpenCallConversation(hash); // This fork: the call runs in its chat.
         _voicePrimeNativeCallRoute();
         return RS.invoke(radio ? 'voice_radio_call' : 'voice_call', { args: { hash: hash } }).then(function(result) {
             if (dialToken !== _voiceDialToken || !_voiceActiveMatchesContact(hash)) return;
@@ -862,6 +882,7 @@ function _voiceAnswerCall() {
     renderVoiceUi();
     return _voiceCancelMemoForCall().then(_voiceEnsurePlaybackReady).then(_voiceEnsureMicrophonePermission).then(function() {
         if (answerToken !== _voiceAnswerToken || !_voiceIncomingIsExact(expectedLinkId)) return;
+        _voiceOpenCallConversation(lxstVoiceState.incoming.remote_lxmf_destination); // This fork: the call runs in its chat.
         _voiceResetCallControls();
         _voicePrimeNativeCallRoute();
         return RS.invoke('voice_answer', { args: { link_id: expectedLinkId } }).then(function(result) {
@@ -6723,8 +6744,15 @@ function openConversationWith(hash, options) {
     var input = document.getElementById('lxmf-input');
     if (input && (!options || options.focusComposer !== false)) input.focus();
     if (isCompactLayout()) {
-        RS.viewStack.push('chat-detail', { meta: { contactHash: hash } });
-        history.pushState({ view: 'message', detail: true }, '', '#message');
+        // This fork: from one chat to another the chat pane is replaced, not
+        // stacked: one Back leaves it, and the pane's class stays right.
+        var top = RS.viewStack.top();
+        if (top && top.viewId === 'chat-detail') {
+            RS.viewStack.replace('chat-detail', { meta: { contactHash: hash } });
+        } else {
+            RS.viewStack.push('chat-detail', { meta: { contactHash: hash } });
+            history.pushState({ view: 'message', detail: true }, '', '#message');
+        }
     }
     return loaded;
 }
