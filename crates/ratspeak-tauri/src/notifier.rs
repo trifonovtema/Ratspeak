@@ -39,13 +39,29 @@ impl NativeNotifier for TauriNotifier {
         }
         // The plugin posts desktop alerts and cannot withdraw them.
     }
+
+    // This fork: an incoming call's alert goes once the call stops ringing.
+    #[cfg(target_os = "ios")]
+    fn withdraw(&self, notification_id: i32) {
+        if self
+            .handle
+            .notification()
+            .remove_active(vec![notification_id])
+            .is_err()
+        {
+            tracing::warn!(
+                reason = "withdraw_failed",
+                "iOS notification could not be withdrawn"
+            );
+        }
+    }
 }
 
 #[cfg(not(target_os = "android"))]
 impl TauriNotifier {
     fn notify_with_plugin(&self, notification: NativeNotification) {
         let NativeNotification {
-            kind: _kind,
+            kind,
             title,
             body,
             thread_id,
@@ -77,13 +93,27 @@ impl TauriNotifier {
         #[cfg(target_os = "ios")]
         {
             // The plugin exposes iOS sounds as names rather than exposing
-            // `UNNotificationSound.default` directly. `default` intentionally
-            // names no bundled custom file, so UserNotifications follows its
-            // documented missing-file fallback and plays the system default.
-            // Without a sound object, iOS shows the banner silently. The OS
-            // still owns Sounds, Haptics, silent-mode and Focus decisions.
-            builder = builder.sound("default");
+            // `UNNotificationSound.default` directly. Without a sound object,
+            // iOS shows the banner silently. The OS still owns Sounds,
+            // Haptics, silent-mode and Focus decisions.
+            // This fork: a sound file of ours in Library/Sounds (the ring for
+            // a call, a chime for the rest), so the alert is never silent;
+            // `default` names no file and is left to UserNotifications'
+            // missing-file fallback. A call's alert is silent while the app
+            // rings by itself (ratspeak_runtime::alert_sound).
+            let call = kind == ratspeak_core::NativeNotificationKind::Call;
+            match ratspeak_runtime::alert_sound::notification_sound(call) {
+                ratspeak_runtime::alert_sound::AlertSound::File(name) => {
+                    builder = builder.sound(name);
+                }
+                ratspeak_runtime::alert_sound::AlertSound::Default => {
+                    builder = builder.sound("default");
+                }
+                ratspeak_runtime::alert_sound::AlertSound::Silent => {}
+            }
         }
+        #[cfg(not(target_os = "ios"))]
+        let _ = kind;
 
         if let Some(id) = notification_id {
             builder = builder.id(id);

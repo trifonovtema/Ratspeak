@@ -6458,6 +6458,10 @@ RS.listen('lxmf_message', function(msg) {
         showToast(toastMsg, 'toast-action', 4000, function() {
             openConversationWith(sourceHash, { thread: sourceThread });
         });
+        // This fork: the iPhone sounds it too (voice_ringtones.js, alert_sound.rs).
+        if (msg.direction === 'inbound' && RS.ringtones && typeof RS.ringtones.messageAlert === 'function') {
+            RS.ringtones.messageAlert();
+        }
     }
     // Tauri notifications are emitted by the runtime. This fallback is only
     // for a background browser, where the last selected chat is not visible.

@@ -7,6 +7,7 @@
 #![warn(clippy::await_holding_lock)]
 
 pub mod activity;
+pub mod alert_sound; // This fork: the iPhone's ring and message sound.
 pub mod announce;
 pub mod announce_handlers;
 pub mod announce_pacing;

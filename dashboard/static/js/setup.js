@@ -29,7 +29,10 @@ function _setupNotificationAskSettled() {
 function requestNotificationPermissionOnce() {
     if (typeof isTauriMobile !== 'function' || !isTauriMobile()) return Promise.resolve(false);
     if (typeof rsNotify === 'undefined' || !rsNotify.available()) return Promise.resolve(false);
-    if (_setupNotificationAskSettled()) return Promise.resolve(false);
+    // This fork: an iPhone that never showed the system question (still
+    // "prompt") is asked at the next start; iOS itself shows it only once.
+    var ios = typeof isIOS === 'function' && isIOS();
+    if (_setupNotificationAskSettled() && !ios) return Promise.resolve(false);
     try { localStorage.setItem(SETUP_NOTIFICATION_ASK_KEY, '1'); } catch (_) {}
     return RS.invoke('api_notification_settings').then(function(data) {
         if (!data || data.enabled !== true) return false;

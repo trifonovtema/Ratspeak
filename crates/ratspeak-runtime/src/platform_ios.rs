@@ -1,3 +1,6 @@
+// This fork: the incoming-call ring and the message sound (alert_sound.rs).
+pub mod alert;
+
 /// Probe CoreBluetooth authorization without triggering the system prompt.
 /// Returns `CBManagerAuthorization` as a string (iOS 13.1+).
 pub fn bluetooth_authorization() -> &'static str {
@@ -344,6 +347,10 @@ fn configure_voice_audio_session_mode(
     // This fork: nor put back the session that memo found.
     if let Ok(mut saved) = MEMO_SAVED_SESSION.lock() {
         saved.take();
+    }
+    // This fork: nor may a ring that stops late (platform_ios/alert.rs).
+    if let Ok(mut ring) = alert::RING_SESSION.lock() {
+        ring.take();
     }
 
     unsafe {

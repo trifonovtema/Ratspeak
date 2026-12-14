@@ -1484,6 +1484,9 @@ pub fn run() {
                 ratspeak_tauri::commands::voice_radio::set_voice_setting,
                 #[cfg(feature = "lxst-voice")] // This fork: the speaker or the earpiece on a phone.
                 ratspeak_tauri::commands::voice_radio::voice_audio_route,
+                #[cfg(feature = "lxst-voice")] // This fork: the iPhone rings an incoming call itself.
+                ratspeak_tauri::commands::voice_radio::voice_ringtone,
+                ratspeak_tauri::commands::alerts::message_alert, // This fork: the iPhone's message sound.
                 #[cfg(feature = "lxst-voice")]
                 ratspeak_tauri::commands::voice::voice_memo_start,
                 ratspeak_tauri::commands::voice::voice_memo_format,
