@@ -49,44 +49,68 @@ pub type VoiceMemoResult<T> = Result<T, String>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MemoFormat {
     Opus,
-    Compact,
+    /// Headerless native Codec2 frames; 700C is upstream's compact format,
+    /// the other modes are this fork's.
+    Codec2(compact::Rate),
 }
 impl MemoFormat {
+    /// Upstream's compact format: Codec2 700C.
+    pub const COMPACT: Self = Self::Codec2(compact::Rate::C700);
+
     pub fn from_mode(mode: u8) -> VoiceMemoResult<Self> {
         match mode {
             0x10 => Ok(Self::Opus),
-            compact::MODE => Ok(Self::Compact),
-            _ => Err("Unsupported voice message format".into()),
+            _ => compact::Rate::from_mode(mode)
+                .map(Self::Codec2)
+                .ok_or_else(|| "Unsupported voice message format".into()),
         }
     }
     pub const fn mode(self) -> u8 {
         match self {
             Self::Opus => 0x10,
-            Self::Compact => compact::MODE,
+            Self::Codec2(rate) => rate.mode(),
         }
+    }
+    /// The Codec2 mode, or `None` for Opus.
+    pub const fn codec2(self) -> Option<compact::Rate> {
+        match self {
+            Self::Opus => None,
+            Self::Codec2(rate) => Some(rate),
+        }
+    }
+    /// Every format, for matching a staged recording's file name.
+    pub fn all() -> impl Iterator<Item = Self> {
+        std::iter::once(Self::Opus).chain(compact::Rate::ALL.into_iter().map(Self::Codec2))
     }
     pub const fn filename(self) -> &'static str {
         match self {
             Self::Opus => VOICE_MEMO_FILENAME,
-            Self::Compact => compact::FILENAME,
+            Self::Codec2(rate) => rate.filename(),
         }
     }
     pub const fn mime(self) -> &'static str {
         match self {
             Self::Opus => VOICE_MEMO_MIME,
-            Self::Compact => compact::MIME,
+            Self::Codec2(_) => compact::MIME,
         }
     }
     pub const fn max_duration_ms(self) -> u32 {
         match self {
             Self::Opus => VOICE_MEMO_MAX_DURATION_MS,
-            Self::Compact => compact::RECORD_MS,
+            Self::Codec2(rate) => rate.record_ms(),
+        }
+    }
+    /// The most bytes a recording holds: Opus has its own Ogg bound.
+    pub const fn max_record_bytes(self) -> Option<usize> {
+        match self {
+            Self::Opus => None,
+            Self::Codec2(rate) => Some(rate.record_bytes()),
         }
     }
     const fn frame_ms(self) -> u32 {
         match self {
             Self::Opus => FRAME_MS,
-            Self::Compact => compact::FRAME_MS,
+            Self::Codec2(_) => compact::FRAME_MS,
         }
     }
     const fn max_frames(self) -> usize {
@@ -95,7 +119,7 @@ impl MemoFormat {
     const fn sample_rate(self) -> u32 {
         match self {
             Self::Opus => 48_000,
-            Self::Compact => compact::SAMPLE_RATE,
+            Self::Codec2(_) => compact::SAMPLE_RATE,
         }
     }
 }
@@ -307,37 +331,39 @@ impl NativeVoiceMemoSource {
 
 enum ParsedMemo {
     Opus(ogg_opus::ParsedOggOpus),
-    Compact(Vec<u8>),
+    Compact(compact::Rate, Vec<u8>, u32),
 }
 impl ParsedMemo {
     fn parse(data: &[u8], format: MemoFormat) -> VoiceMemoResult<Self> {
         match format {
             MemoFormat::Opus => ogg_opus::parse_ogg_opus(data).map(Self::Opus),
-            MemoFormat::Compact => {
-                compact::inspect(data)?;
-                Ok(Self::Compact(data.to_vec()))
+            MemoFormat::Codec2(rate) => {
+                let metadata = compact::inspect_rate(rate, data)?;
+                Ok(Self::Compact(rate, data.to_vec(), metadata.duration_ms))
             }
         }
     }
     fn duration_ms(&self) -> u32 {
         match self {
             Self::Opus(v) => v.metadata.duration_ms,
-            Self::Compact(v) => v.len() as u32 * 10,
+            Self::Compact(_, _, duration_ms) => *duration_ms,
         }
     }
     fn sample_count(&self) -> VoiceMemoResult<usize> {
         match self {
             Self::Opus(v) => usize::try_from(v.metadata.playable_samples_48k)
                 .map_err(|_| "Decoded voice memo is too large".into()),
-            Self::Compact(v) => Ok(v.len() / compact::FRAME_BYTES * compact::FRAME_SAMPLES),
+            Self::Compact(_, _, duration_ms) => {
+                Ok(*duration_ms as usize * (compact::SAMPLE_RATE / 1_000) as usize)
+            }
         }
     }
     fn into_source(self, position_ms: u32) -> VoiceMemoResult<MemoPlaybackSource> {
         match self {
             Self::Opus(v) => NativeVoiceMemoSource::new(v, position_ms)
                 .map(|source| MemoPlaybackSource::Opus(Box::new(source))),
-            Self::Compact(v) => {
-                compact::Source::new(v, position_ms).map(MemoPlaybackSource::Compact)
+            Self::Compact(rate, v, _) => {
+                compact::Source::with_rate(rate, v, position_ms).map(MemoPlaybackSource::Compact)
             }
         }
     }
@@ -383,7 +409,7 @@ impl RecordingCodec for OpusEncoderState {
 }
 enum MemoEncoder {
     Opus(Box<OpusEncoderState>),
-    Compact(Box<lxst_codec2::Codec>),
+    Compact(compact::Rate, Box<lxst_codec2::Codec>),
 }
 impl MemoEncoder {
     fn new(format: MemoFormat) -> VoiceMemoResult<Self> {
@@ -391,7 +417,7 @@ impl MemoEncoder {
             MemoFormat::Opus => OpusEncoderState::new(PROFILE)
                 .map(|codec| Self::Opus(Box::new(codec)))
                 .map_err(|e| format!("Could not initialize the voice memo codec: {e}")),
-            MemoFormat::Compact => Ok(Self::Compact(compact::codec())),
+            MemoFormat::Codec2(rate) => Ok(Self::Compact(rate, compact::codec_for(rate))),
         }
     }
 }
@@ -399,13 +425,13 @@ impl RecordingCodec for MemoEncoder {
     fn format(&self) -> MemoFormat {
         match self {
             Self::Opus(_) => MemoFormat::Opus,
-            Self::Compact(_) => MemoFormat::Compact,
+            Self::Compact(rate, _) => MemoFormat::Codec2(*rate),
         }
     }
     fn encode(&mut self, frame: &RawAudioFrame) -> VoiceMemoResult<Vec<u8>> {
         match self {
             Self::Opus(codec) => codec.encode(frame),
-            Self::Compact(codec) => compact::encode(codec, frame),
+            Self::Compact(_, codec) => compact::encode(codec, frame),
         }
     }
 }
@@ -547,7 +573,7 @@ pub async fn start_recording_format(
         let native_session_token = format_recording_session_id(session_id);
         let (platform_audio_session, stream, capture_rx) =
             match crate::voice::start_memo_microphone_capture(
-                format == MemoFormat::Compact,
+                format.codec2().is_some(),
                 &native_session_token,
             ) {
                 Ok(capture) => capture,
@@ -1032,7 +1058,7 @@ async fn drive_recording(actor: RecordingActor) {
                     }
                     RecorderCommand::Stop { reply } => {
                         let should_drain = should_drain_capture_on_stop(capture_open, paused);
-                        if format == MemoFormat::Compact { stream.take(); }
+                        if format.codec2().is_some() { stream.take(); }
                         let drain_result = if should_drain && format == MemoFormat::Opus {
                             drain_capture_before_stream_stop(
                                 &mut capture_rx,
@@ -1062,8 +1088,8 @@ async fn drive_recording(actor: RecordingActor) {
                                 let _ = reply.send(Err(error));
                                 return;
                             }
-                        let result = if format == MemoFormat::Compact {
-                            finish_compact_draft(frames, waveform)
+                        let result = if let Some(rate) = format.codec2() {
+                            finish_compact_draft(rate, frames, waveform)
                         } else { pad_recording_to_minimum_duration(
                             &mut encoder,
                             &mut frames,
@@ -1284,18 +1310,23 @@ fn finish_draft_with_end_trim(
 }
 
 fn finish_compact_draft(
+    rate: compact::Rate,
     frames: Vec<Vec<u8>>,
     waveform: Vec<u8>,
 ) -> VoiceMemoResult<VoiceMemoDraft> {
+    let format = MemoFormat::Codec2(rate);
     if frames.len() != waveform.len()
         || frames.is_empty()
-        || frames.len() > MemoFormat::Compact.max_frames()
-        || frames.iter().any(|v| v.len() != compact::FRAME_BYTES)
+        || frames.len() > format.max_frames()
+        || frames.iter().any(|v| v.len() != rate.frame_bytes())
     {
-        return Err("Compact recording is empty, incomplete, or longer than 15 seconds".into());
+        return Err(format!(
+            "Compact recording is empty, incomplete, or longer than {} seconds",
+            format.max_duration_ms() / 1_000
+        ));
     }
     Ok(VoiceMemoDraft {
-        format: MemoFormat::Compact,
+        format,
         duration_ms: frames.len() as u32 * compact::FRAME_MS,
         data: frames.concat(),
         waveform,
@@ -1367,8 +1398,8 @@ pub fn inspect_voice_memo_format(
     data: &[u8],
     format: MemoFormat,
 ) -> VoiceMemoResult<VoiceMemoMetadata> {
-    if format == MemoFormat::Compact {
-        return compact::inspect(data);
+    if let Some(rate) = format.codec2() {
+        return compact::inspect_rate(rate, data);
     }
     let parsed = ogg_opus::parse_ogg_opus(data)?;
     Ok(VoiceMemoMetadata {

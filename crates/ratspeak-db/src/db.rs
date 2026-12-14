@@ -11980,7 +11980,9 @@ fn row_to_message(row: &rusqlite::Row<'_>) -> rusqlite::Result<serde_json::Value
             serde_json::json!({
                 "mode": mode,
                 "stored_name": audio_stored_name,
-                "supported": mode == 0x10 || mode == 0x03,
+                // This fork: Opus, and every Codec2 mode from 700C (0x03)
+                // to 3200 (0x09).
+                "supported": mode == 0x10 || (0x03..=0x09).contains(&mode),
             })
         }
     });

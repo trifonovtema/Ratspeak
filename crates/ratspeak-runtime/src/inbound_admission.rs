@@ -928,7 +928,8 @@ fn media(msg: &LxMessage) -> Vec<Media<'_>> {
     {
         let extension = match audio.mode {
             lxmf_core::constants::AM_OPUS_OGG => "opus",
-            lxmf_core::constants::AM_CODEC2_700C => "c2",
+            // This fork: every Codec2 mode from 700C to 3200.
+            mode if crate::lxmf::codec2_audio_file_name(mode).is_some() => "c2",
             _ => "bin",
         };
         output.push(Media {
@@ -958,10 +959,10 @@ fn valid_audio(mode: u8, bytes: &[u8]) -> bool {
         return false;
     }
     #[cfg(feature = "lxst-voice")]
-    if matches!(
-        mode,
-        lxmf_core::constants::AM_OPUS_OGG | lxmf_core::constants::AM_CODEC2_700C
-    ) {
+    // This fork: every Codec2 mode the codec has, not only 700C.
+    if mode == lxmf_core::constants::AM_OPUS_OGG
+        || crate::lxmf::codec2_audio_file_name(mode).is_some()
+    {
         return crate::voice_memo::MemoFormat::from_mode(mode)
             .and_then(|format| crate::voice_memo::inspect_voice_memo_format(bytes, format))
             .is_ok();
@@ -1248,9 +1249,14 @@ fn commit_message(
     for item in media {
         let unavailable = item.stored == db::ATTACHMENT_UNAVAILABLE_STORED_NAME;
         if let Some(mode) = item.audio {
-            display_media.insert("audio".into(), if unavailable { json!({"mode":mode,"supported":false,"unavailable":true}) } else {
-                json!({"mode":mode,"supported":cfg!(feature="lxst-voice") && matches!(mode,lxmf_core::constants::AM_OPUS_OGG|lxmf_core::constants::AM_CODEC2_700C),"stored_name":item.stored})
-            });
+            display_media.insert(
+                "audio".into(),
+                if unavailable {
+                    json!({"mode":mode,"supported":false,"unavailable":true})
+                } else {
+                    json!({"mode":mode,"supported":cfg!(feature="lxst-voice") && (mode==lxmf_core::constants::AM_OPUS_OGG||crate::lxmf::codec2_audio_file_name(mode).is_some()),"stored_name":item.stored}) // This fork: every Codec2 mode.
+                },
+            );
         } else {
             let mut value = serde_json::Map::new();
             value.insert("filename".into(), serde_json::Value::String(item.name));

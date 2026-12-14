@@ -68,6 +68,23 @@ const MAX_LXMF_RESOURCE_BYTES: usize = rns_protocol::resource::MAX_RESOURCE_SIZE
 pub const MAX_AUDIO_FIELD_BYTES: usize = 1_000_000;
 pub const AUDIO_MESSAGE_FILE_NAME: &str = "Voice message.opus";
 pub const COMPACT_AUDIO_FILE_NAME: &str = "Voice message.c2raw";
+
+/// This fork: the stored file of a Codec2 voice message, by its LXMF audio
+/// mode: 700C is upstream's compact file; 1200 to 3200 are this fork's
+/// (`voice_memo::compact::Rate`). `None` for any other mode.
+pub fn codec2_audio_file_name(mode: u8) -> Option<&'static str> {
+    use lxmf_core::constants::*;
+    Some(match mode {
+        AM_CODEC2_700C => COMPACT_AUDIO_FILE_NAME,
+        AM_CODEC2_1200 => "Voice message 1200.c2raw",
+        AM_CODEC2_1300 => "Voice message 1300.c2raw",
+        AM_CODEC2_1400 => "Voice message 1400.c2raw",
+        AM_CODEC2_1600 => "Voice message 1600.c2raw",
+        AM_CODEC2_2400 => "Voice message 2400.c2raw",
+        AM_CODEC2_3200 => "Voice message 3200.c2raw",
+        _ => return None,
+    })
+}
 const AUTO_PROPAGATION_CHECK_INTERVAL_SECS: f64 = 5.0 * 60.0;
 const BACKCHANNEL_COMMAND_BUFFER: usize = 64;
 mod link_stamps;
@@ -989,8 +1006,9 @@ fn validate_outbound_audio(
     {
         let format = crate::voice_memo::MemoFormat::from_mode(audio_mode)
             .map_err(|_| LxmfSubmissionFailure::PreparationFailed)?;
-        if format == crate::voice_memo::MemoFormat::Compact
-            && audio_bytes.len() > crate::voice_memo::compact::RECORD_BYTES
+        if format
+            .max_record_bytes()
+            .is_some_and(|max| audio_bytes.len() > max)
         {
             return Err(LxmfSubmissionFailure::PreparationFailed);
         }
@@ -3801,11 +3819,8 @@ impl LxmfManager {
         let auto_fallback =
             Self::auto_live_fallback_hash(&msg, preference).filter(|_| held.is_none());
         let method = msg.method;
-        let filename = if audio_mode == lxmf_core::constants::AM_CODEC2_700C {
-            COMPACT_AUDIO_FILE_NAME
-        } else {
-            AUDIO_MESSAGE_FILE_NAME
-        };
+        // This fork: every Codec2 mode has its own file name.
+        let filename = codec2_audio_file_name(audio_mode).unwrap_or(AUDIO_MESSAGE_FILE_NAME);
         let stored_name = match staged_path {
             Some(path) => self.adopt_staged_attachment(filename, path),
             None => self.save_attachment(filename, audio_bytes),

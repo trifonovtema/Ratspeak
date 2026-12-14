@@ -2537,7 +2537,7 @@ function _conversationPreviewForMessage(message) {
     if (!message) return '';
     var title = (message.title || '').trim();
     if (title) return _messagePlainContent(message, !!message.audio).trim();
-    if (message.audio && (Number(message.audio.mode) === 0x10 || Number(message.audio.mode) === 0x03)) return 'Voice message';
+    if (message.audio && (Number(message.audio.mode) === 0x10 || (Number(message.audio.mode) >= 0x03 && Number(message.audio.mode) <= 0x09))) return 'Voice message'; // This fork: every Codec2 mode from 700C to 3200.
     if (message.audio) return 'Unsupported audio';
     var content = (_messageIsMarkdown(message) ? _stripMessageMarkdown(message.content) : (message.content || '')).trim();
     if (content) return content;
@@ -4787,7 +4787,7 @@ function clearPendingFile() {
 function setReplyTarget(msgData) {
     var replyContent = _messagePlainContent(msgData, !!msgData.audio).substring(0, 100);
     if (msgData.audio && !replyContent.trim()) {
-        replyContent = (Number(msgData.audio.mode) === 0x10 || Number(msgData.audio.mode) === 0x03) ? 'Voice message' : 'Unsupported audio';
+        replyContent = (Number(msgData.audio.mode) === 0x10 || (Number(msgData.audio.mode) >= 0x03 && Number(msgData.audio.mode) <= 0x09)) ? 'Voice message' : 'Unsupported audio'; // This fork: every Codec2 mode.
     }
     _replyTarget = {
         id: msgData.id,

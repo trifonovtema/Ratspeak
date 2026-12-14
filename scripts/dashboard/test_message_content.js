@@ -23,6 +23,9 @@ assert.equal(display({title: 'Memo title', content: 'Voice message'}, true), 'Me
 assert.equal(display({content: 'Voice message'}, true), '');
 assert.equal(context._conversationPreviewForMessage({title: 'Title', content: ''}), 'Title');
 assert.equal(context._conversationPreviewForMessage({audio: {mode: 0xfe}}), 'Unsupported audio');
+// This fork: every Codec2 mode from 700C (0x03) to 3200 (0x09) is a voice message.
+for (const mode of [0x03, 0x05, 0x09, 0x10]) assert.equal(context._conversationPreviewForMessage({audio: {mode}}), 'Voice message');
+for (const mode of [0x01, 0x02, 0x0a]) assert.equal(context._conversationPreviewForMessage({audio: {mode}}), 'Unsupported audio');
 
 // FIELD_RENDERER = Markdown messages preview without syntax; others stay verbatim.
 vm.runInContext(fs.readFileSync(path.join(__dirname, '../../dashboard/static/js/markdown.js'), 'utf8'), context);

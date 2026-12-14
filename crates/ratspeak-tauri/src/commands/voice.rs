@@ -502,8 +502,9 @@ pub async fn send_lxmf_voice_message(
         let format = staged_voice_format(&clip.file_name, &clip.mime)
             .ok_or_else(|| AppError::bad_request("Voice message staging is invalid"))?;
         if clip.is_image
-            || (format == MemoFormat::Compact
-                && clip.declared_size > crate::voice_memo::compact::RECORD_BYTES)
+            || format
+                .max_record_bytes()
+                .is_some_and(|max| clip.declared_size > max)
         {
             return Err(AppError::bad_request("Voice message staging is invalid"));
         }
@@ -704,9 +705,7 @@ pub async fn voice_memo_inspect_stored(
 }
 
 fn staged_voice_format(filename: &str, mime: &str) -> Option<MemoFormat> {
-    [MemoFormat::Opus, MemoFormat::Compact]
-        .into_iter()
-        .find(|format| format.filename() == filename && format.mime() == mime)
+    MemoFormat::all().find(|format| format.filename() == filename && format.mime() == mime)
 }
 async fn load_stored_voice(
     state: &Arc<AppState>,

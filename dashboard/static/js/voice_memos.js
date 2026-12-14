@@ -117,7 +117,8 @@
         return formatDuration(clampPlaybackFraction(fraction) * duration) + ' of ' + formatDuration(duration);
     }
     function isAudio(audio) {
-        return Number(audio && audio.mode) === 0x10 || Number(audio && audio.mode) === 0x03;
+        return Number(audio && audio.mode) === 0x10 ||
+            (Number(audio && audio.mode) >= 0x03 && Number(audio && audio.mode) <= 0x09); // This fork: every Codec2 mode from 700C to 3200.
     }
     function announce(text) {
         var node = el('voice-memo-announcer');

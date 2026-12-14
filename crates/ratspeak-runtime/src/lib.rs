@@ -5056,7 +5056,8 @@ fn extract_and_save_audio(
     }
 
     let is_ogg_opus = mode == lxmf_core::constants::AM_OPUS_OGG;
-    let is_compact = mode == lxmf_core::constants::AM_CODEC2_700C;
+    // This fork: every Codec2 mode the codec has, not only 700C.
+    let is_compact = lxmf::codec2_audio_file_name(mode).is_some();
     #[cfg(feature = "lxst-voice")]
     if is_ogg_opus || is_compact {
         let valid = voice_memo::MemoFormat::from_mode(mode)
@@ -5069,8 +5070,8 @@ fn extract_and_save_audio(
 
     let file_name = if is_ogg_opus {
         lxmf::AUDIO_MESSAGE_FILE_NAME.to_string()
-    } else if is_compact {
-        lxmf::COMPACT_AUDIO_FILE_NAME.to_string()
+    } else if let Some(name) = lxmf::codec2_audio_file_name(mode) {
+        name.to_string()
     } else {
         format!("Audio message {mode:02x}.bin")
     };
@@ -10126,6 +10127,41 @@ mod inbound_pipeline_tests {
                 );
             } else {
                 assert_eq!(rows[0]["audio"]["unavailable"], true);
+            }
+        }
+    }
+
+    /// This fork: Codec2 voice messages in every LXMF mode from 1200 to
+    /// 3200 play, under their own file names (`voice_memo/compact.rs`).
+    #[cfg(feature = "lxst-voice")]
+    #[tokio::test]
+    async fn every_codec2_mode_s_voice_message_plays_under_its_own_name() {
+        for (mode, frame, valid) in [
+            (4u8, 6usize, true),
+            (5, 7, true),
+            (6, 7, true),
+            (7, 8, true),
+            (8, 6, true),
+            (9, 8, true),
+            (5, 7 * 10 + 1, false),
+        ] {
+            let (state, _emitter) = pipeline_state();
+            let bytes = vec![0x42; frame * 10];
+            let data = packed_inbound_with_audio(local_dest(&state), [0xEE; 16], mode, &bytes);
+            handle_decrypted_lxmf(&state, data, InboundLxmfSource::Propagated).await;
+            let identity = local_identity(&state);
+            let rows = db::get_conversation(&state.db, &hex::encode([0xEE; 16]), &identity, 10);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["content"], "Voice message");
+            assert_eq!(rows[0]["audio"]["mode"], mode);
+            assert_eq!(rows[0]["audio"]["supported"], valid, "mode {mode}");
+            if valid {
+                let name = rows[0]["audio"]["stored_name"].as_str().unwrap();
+                assert!(name.ends_with(".c2raw"), "{name}");
+                assert_eq!(
+                    db::stored_audio_mode(&state.db, &identity, name).unwrap(),
+                    mode
+                );
             }
         }
     }
