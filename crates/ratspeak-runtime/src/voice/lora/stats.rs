@@ -4,6 +4,7 @@
 //! they go to the log.
 //!
 //! - frames and packets sent, as LXST hands them to Reticulum;
+//! - frames that reached the call's Link (`rx_media_frames`, before decoding);
 //! - frames received, and those dropped: the speaker had no room for them,
 //!   or the playout buffer was full (a peer faster than real time);
 //! - gaps: times the speaker ran dry while the peer was still talking;
@@ -16,6 +17,7 @@ struct CallStats {
     link: Option<[u8; 16]>,
     tx_frames: u64,
     tx_packets: u64,
+    rx_media_frames: u64,
     rx_frames: u64,
     rx_dropped: u64,
 }
@@ -24,6 +26,7 @@ static STATS: Mutex<CallStats> = Mutex::new(CallStats {
     link: None,
     tx_frames: 0,
     tx_packets: 0,
+    rx_media_frames: 0,
     rx_frames: 0,
     rx_dropped: 0,
 });
@@ -48,6 +51,12 @@ pub(in crate::voice) fn record_sent(link: [u8; 16], frames: usize, packets: usiz
     });
 }
 
+pub(in crate::voice) fn record_media_received(link: [u8; 16], frames: usize) {
+    with_stats(link, |s| {
+        s.rx_media_frames = s.rx_media_frames.saturating_add(frames as u64);
+    });
+}
+
 pub(in crate::voice) fn record_received(link: [u8; 16], frames: usize, dropped: usize) {
     with_stats(link, |s| {
         s.rx_frames = s.rx_frames.saturating_add(frames as u64);
@@ -62,6 +71,7 @@ fn payload(stats: &CallStats, link: [u8; 16], profile: Profile) -> Value {
         "profile": profile_key(profile),
         "tx_frames": stats.tx_frames,
         "tx_packets": stats.tx_packets,
+        "rx_media_frames": stats.rx_media_frames,
         "rx_frames": stats.rx_frames,
         "rx_dropped": stats.rx_dropped + playout::dropped(),
         "gaps": playout::gaps(),
@@ -86,6 +96,7 @@ pub(in crate::voice) fn emit(state: &AppState, snapshot: Option<&TelephonyRuntim
     tracing::debug!(
         link_id = %crate::short_id(&hex::encode(active.link_id)),
         tx_frames = %update["tx_frames"],
+        rx_media_frames = %update["rx_media_frames"],
         rx_frames = %update["rx_frames"],
         rx_dropped = %update["rx_dropped"],
         gaps = %update["gaps"],
@@ -103,11 +114,12 @@ pub(in crate::voice) fn finish(link: [u8; 16]) {
     if stats.link != Some(link) {
         return;
     }
-    if stats.tx_frames + stats.rx_frames > 0 {
+    if stats.tx_frames + stats.rx_media_frames + stats.rx_frames > 0 {
         tracing::info!(
             link_id = %crate::short_id(&hex::encode(link)),
             tx_frames = stats.tx_frames,
             tx_packets = stats.tx_packets,
+            rx_media_frames = stats.rx_media_frames,
             rx_frames = stats.rx_frames,
             rx_dropped = stats.rx_dropped + playout::dropped(),
             gaps = playout::gaps(),

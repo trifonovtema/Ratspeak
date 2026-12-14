@@ -28,7 +28,9 @@ mod playout;
 mod stats;
 
 pub(super) use playout::rebuffered;
-pub(super) use stats::{emit as emit_stats, finish as finish_stats, record_received, record_sent};
+pub(super) use stats::{
+    emit as emit_stats, finish as finish_stats, record_media_received, record_received, record_sent,
+};
 
 /// Codec2 700C, 400 ms per packet: the profile of a Radio call.
 const RADIO_PROFILE: Profile = Profile::BandwidthUltraLow;

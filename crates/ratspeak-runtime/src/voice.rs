@@ -1236,6 +1236,7 @@ async fn drive_voice_events(
                 );
             }
             TelephonyServiceEvent::Error { message } => {
+                tracing::warn!(kind = lxst_error_kind(&message), "LXST service error"); // This fork
                 state.emit_to_all(
                     "voice_call_update",
                     json!({
@@ -1284,8 +1285,25 @@ async fn drive_voice_events(
                 );
                 break;
             }
-            TelephonyServiceEvent::MediaReceived { .. }
-            | TelephonyServiceEvent::OpusFramesReceived { .. }
+            // This fork: media that reached a Codec2 call's Link, before
+            // decoding (an Opus call's 50 packets a second are left out).
+            TelephonyServiceEvent::MediaReceived { link_id, frames } => {
+                let codec2 = latest_snapshot
+                    .as_ref()
+                    .and_then(|snapshot| snapshot.active_call.as_ref())
+                    .filter(|active| active.link_id == link_id)
+                    .and_then(|active| active.profile)
+                    .is_some_and(ptt::constrained);
+                if codec2 {
+                    tracing::debug!(
+                        link_id = %crate::short_id(&hex::encode(link_id)),
+                        frames,
+                        "LXST media received"
+                    );
+                    lora::record_media_received(link_id, frames);
+                }
+            }
+            TelephonyServiceEvent::OpusFramesReceived { .. }
             | TelephonyServiceEvent::AudioFramesReceived { .. }
             | TelephonyServiceEvent::Drive(_) => {}
         }
@@ -1438,7 +1456,9 @@ async fn reconcile_audio_session(
                 profile = profile_key(profile),
                 microphone,
                 speaker,
-                "started LXST native audio"
+                // This fork: LXST accepts the streams later (mic_started,
+                // speaker_started) or refuses them (LXST service error).
+                "opened native audio, LXST streams requested"
             );
             *audio_session = Some(session);
             *audio_failure = None;
@@ -1677,6 +1697,18 @@ fn lxmf_destination_for_identity(identity_hash: [u8; 16]) -> String {
     ))
 }
 
+/// This fork: the fixed part of an LXST service error, for the log: the
+/// text before any ":" detail, and nothing that carries digits (a hash or
+/// an address).
+fn lxst_error_kind(message: &str) -> &str {
+    let kind = message.split(':').next().unwrap_or_default().trim();
+    if kind.len() > 80 || kind.chars().any(|c| c.is_ascii_digit()) {
+        "other"
+    } else {
+        kind
+    }
+}
+
 fn emit_media_state(
     state: &AppState,
     event_type: &str,
@@ -1684,6 +1716,12 @@ fn emit_media_state(
     profile: Profile,
     reason: Option<String>,
 ) {
+    tracing::info!(
+        link_id = %crate::short_id(&hex::encode(link_id)),
+        profile = profile_key(profile),
+        reason = reason.as_deref().unwrap_or(""),
+        "LXST media stream {event_type}"
+    ); // This fork
     state.emit_to_all(
         "voice_call_update",
         json!({
@@ -4735,6 +4773,20 @@ mod tests {
             android_microphone_candidate_sample_rates(11_025, 11_025, 24_000),
             vec![11_025]
         );
+    }
+
+    // This fork: an LXST error reaches the log without its details.
+    #[test]
+    fn lxst_error_kind_keeps_only_the_fixed_part() {
+        assert_eq!(
+            lxst_error_kind("active call is not established"),
+            "active call is not established"
+        );
+        assert_eq!(
+            lxst_error_kind("Reticulum link operation failed: link ab12 closed"),
+            "Reticulum link operation failed"
+        );
+        assert_eq!(lxst_error_kind("failed for 0123abcd"), "other");
     }
 
     #[test]
