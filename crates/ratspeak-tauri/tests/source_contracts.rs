@@ -3573,6 +3573,38 @@ fn rsreticulum_ble_lifecycle_diagnostics_use_one_closed_privacy_safe_callsite() 
 }
 
 #[test]
+fn rsreticulum_auto_lifecycle_diagnostics_use_one_closed_address_free_callsite() {
+    let root = repo_root();
+    let policy = read_source(root.join("crates/ratspeak-tauri/src/diagnostics.rs"))
+        .expect("diagnostics target policy");
+    let auto = read_source(root.join("../rsReticulum/crates/rns-interface/src/auto/mod.rs"))
+        .expect("rsReticulum AutoInterface source");
+    let helper = rust_function_block(&auto, "log_nic_lifecycle");
+
+    assert!(
+        policy.contains(
+            "const SAFE_AUTO_LIFECYCLE_TARGET: &str = \"rns_interface::auto::lifecycle\""
+        )
+    );
+    assert!(auto.contains("const LIFECYCLE_TARGET: &str = \"rns_interface::auto::lifecycle\""));
+    assert_eq!(
+        auto.matches("target: LIFECYCLE_TARGET").count(),
+        1,
+        "the reviewed target must have one structured emission callsite"
+    );
+    assert!(helper.contains("change: &'static str"));
+    assert!(helper.contains("stage: &'static str"));
+    assert!(helper.contains("result_class: &'static str"));
+    assert!(helper.contains("tracing::info!("));
+    for prohibited in ["addr", "link_local", "error", "peer", "group"] {
+        assert!(
+            !helper.contains(prohibited),
+            "address-free AutoInterface lifecycle helper must not accept {prohibited}"
+        );
+    }
+}
+
+#[test]
 fn semantic_ble_and_auto_activity_adapters_preserve_the_privacy_boundary() {
     let root = repo_root();
     let ble =

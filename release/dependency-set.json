@@ -36,7 +36,7 @@
       "name": "rsReticulum",
       "repository": "https://github.com/trifonovtema/rsReticulum.git",
       "path": "../rsReticulum",
-      "commit": "6e43572a9a77b39cb4b46b09733d41b310c2533e",
+      "commit": "e22dfa06eedf75f49ccd0f3d69b2c087b3c6b973",
       "version": "1.5.1",
       "integrationTag": "ratspeak-v1.1.1"
     },

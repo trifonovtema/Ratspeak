@@ -33,6 +33,23 @@ const SAFE_BLE_LIFECYCLE_FIELDS: &[&str] = &[
     "tx_notify",
 ];
 
+/// Exact lower-layer target for AutoInterface NIC adoption: which system
+/// interface was adopted, released, replaced or failed to adopt, so a LAN
+/// that silently lost its Wi-Fi socket can be diagnosed from a local log.
+const SAFE_AUTO_LIFECYCLE_TARGET: &str = "rns_interface::auto::lifecycle";
+
+/// Immutable field schema for [`SAFE_AUTO_LIFECYCLE_TARGET`]. Values are the
+/// OS interface name (`en0`, `wlan0`), closed tokens from rsReticulum, and a
+/// count; the callsite never records an address.
+const SAFE_AUTO_LIFECYCLE_FIELDS: &[&str] = &[
+    "message",
+    "nic",
+    "change",
+    "stage",
+    "result_class",
+    "adopted_nics",
+];
+
 // Reviewed aggregate-only throughput targets. Counts describe local native
 // admission / Resource dispatch, not recipient delivery or measured PHY speed.
 const SAFE_PEER_TRANSFER_TARGET: &str = "rns_interface::ble_peer::transfer";
@@ -97,6 +114,7 @@ const PROHIBITED_FIELD_NAMES: &[&str] = &[
 /// diagnostics subscriber.
 pub fn target_allowed(target: &str) -> bool {
     target == SAFE_BLE_LIFECYCLE_TARGET
+        || target == SAFE_AUTO_LIFECYCLE_TARGET
         || target == SAFE_PEER_TRANSFER_TARGET
         || target == SAFE_RESOURCE_TRANSFER_TARGET
         || ALLOWED_EXPLICIT_TARGETS.contains(&target)
@@ -125,11 +143,11 @@ fn safe_ble_lifecycle_metadata(metadata: &tracing::Metadata<'_>) -> bool {
 pub fn metadata_allowed(metadata: &tracing::Metadata<'_>) -> bool {
     let target_is_allowed = match metadata.target() {
         SAFE_BLE_LIFECYCLE_TARGET => safe_ble_lifecycle_metadata(metadata),
-        SAFE_PEER_TRANSFER_TARGET | SAFE_RESOURCE_TRANSFER_TARGET => {
-            let expected = if metadata.target() == SAFE_PEER_TRANSFER_TARGET {
-                SAFE_PEER_TRANSFER_FIELDS
-            } else {
-                SAFE_RESOURCE_TRANSFER_FIELDS
+        SAFE_AUTO_LIFECYCLE_TARGET | SAFE_PEER_TRANSFER_TARGET | SAFE_RESOURCE_TRANSFER_TARGET => {
+            let expected = match metadata.target() {
+                SAFE_AUTO_LIFECYCLE_TARGET => SAFE_AUTO_LIFECYCLE_FIELDS,
+                SAFE_PEER_TRANSFER_TARGET => SAFE_PEER_TRANSFER_FIELDS,
+                _ => SAFE_RESOURCE_TRANSFER_FIELDS,
             };
             let fields = metadata.fields();
             fields.len() == expected.len()
@@ -185,6 +203,7 @@ mod tests {
             "lrgp_trace",
             "ttt_trace",
             "rns_interface::ble_rnode::lifecycle",
+            "rns_interface::auto::lifecycle",
         ] {
             assert!(target_allowed(target), "expected {target} to be allowed");
         }
@@ -196,6 +215,8 @@ mod tests {
             "rns_interface",
             "rns_interface::ble_rnode",
             "rns_interface::ble_rnode::lifecycle::nested",
+            "rns_interface::auto",
+            "rns_interface::auto::lifecycle::nested",
             "rns_transport",
             "lxmf_core::router",
             "lxst_telephony",
@@ -239,6 +260,36 @@ mod tests {
         assert!(text.contains("safe-native-counts"));
         assert!(text.contains("safe-resource-counts"));
         assert!(!text.contains("private") && !text.contains("bad-"));
+    }
+
+    #[test]
+    fn auto_lifecycle_target_requires_the_exact_reviewed_field_schema() {
+        use tracing_subscriber::filter::filter_fn;
+        use tracing_subscriber::prelude::*;
+        let output = SharedWriter::default();
+        let writer = output.clone();
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish()
+            .with(filter_fn(metadata_allowed));
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info!(target: "rns_interface::auto::lifecycle",
+                nic = "en0", change = "adopt_failed", stage = "data",
+                result_class = "address_in_use", adopted_nics = 4u64,
+                "AutoInterface system interface lifecycle");
+            tracing::info!(target: "rns_interface::auto::lifecycle",
+                nic = "en0", change = "adopted", stage = "ready",
+                result_class = "ok", adopted_nics = 5u64, link_local = "fe80::canary",
+                "bad-extra-field");
+            tracing::info!(target: "rns_interface::auto::lifecycle",
+                nic = "en0", change = "adopted", "bad-partial-schema");
+        });
+        let text = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+        assert!(text.contains("AutoInterface system interface lifecycle"));
+        assert!(text.contains("address_in_use"));
+        assert!(!text.contains("canary") && !text.contains("bad-"));
     }
 
     #[test]
