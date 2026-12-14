@@ -44,8 +44,8 @@
                 },
                 radio_packet_ms: {
                     '400': ['400 ms', 'The least delay. Works with any Ratspeak and LXST.'],
-                    '800': ['800 ms', 'Fewer packets on air, about 0.4 s more delay.'],
-                    '1200': ['1.2 s', 'The fewest packets, about 0.8 s more delay.']
+                    '800': ['800 ms', function(d) { return 'Fewer packets on air, about ' + d + ' s more delay. Tema Ratspeak only (tema.4 and later).'; }],
+                    '1200': ['1.2 s', function(d) { return 'The fewest packets, about ' + d + ' s more delay. Tema Ratspeak only (tema.4 and later).'; }]
                 }
             }
         },
@@ -78,8 +78,8 @@
                 },
                 radio_packet_ms: {
                     '400': ['400 мс', 'Меньше всего задержка. Работает с любым Ratspeak и LXST.'],
-                    '800': ['800 мс', 'Меньше пакетов в эфире, задержка примерно на 0,4 с больше.'],
-                    '1200': ['1,2 с', 'Меньше всего пакетов, задержка примерно на 0,8 с больше.']
+                    '800': ['800 мс', function(d) { return 'Меньше пакетов в эфире, задержка примерно на ' + d + ' с больше. Только между Tema Ratspeak (tema.4 и новее).'; }],
+                    '1200': ['1,2 с', function(d) { return 'Меньше всего пакетов, задержка примерно на ' + d + ' с больше. Только между Tema Ratspeak (tema.4 и новее).'; }]
                 }
             }
         }
@@ -96,10 +96,25 @@
     function text(key) { return TEXT[_lang][key]; }
 
     // [{ value, name, hint }] of a setting, in the menu's order.
+    // The delay a radio packet length adds to 400 ms packets, in ms: the
+    // sender waits for the whole packet, and the receiver's playout buffer
+    // waits for one and a half of it when that is over a second
+    // (voice/lora/playout.rs).
+    function extraDelayMs(packetMs) {
+        packetMs = Number(packetMs);
+        return (packetMs - 400) + (Math.max(1000, 1.5 * packetMs) - 1000);
+    }
+    function _seconds(ms) {
+        var text = (Math.round(ms / 100) / 10).toFixed(1);
+        return _lang === 'ru' ? text.replace('.', ',') : text;
+    }
+
     function choices(name) {
         var table = TEXT[_lang].choices[name] || {};
         return Object.keys(table).map(function(value) {
-            return { value: value, name: table[value][0], hint: table[value][1] };
+            var hint = table[value][1];
+            if (typeof hint === 'function') hint = hint(_seconds(extraDelayMs(value)));
+            return { value: value, name: table[value][0], hint: hint };
         });
     }
     function choice(name, value) {
@@ -268,6 +283,7 @@
         text: text,
         choices: choices,
         choice: choice,
+        extraDelayMs: extraDelayMs,
         get: get,
         set: set,
         load: load,

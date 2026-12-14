@@ -70,6 +70,9 @@ shorter last packet. Its pin is rsLXST's
 rsReticulum's (see [Keeping up with upstream](#keeping-up-with-upstream)).
 Its API only adds to upstream's, so a checkout pinned to upstream's rsLXST
 (the main checkout) still builds against `../rsLXST` on `ratspeak-fork`.
+New variants of exhaustive enums (`lxst_codec2::Mode`,
+`TelephonyControl`) are additive for constructors, not for exhaustive
+matches: code matching them in full needs the new arms.
 
 A clone `make deps` makes has the fork as `origin` and no branch checked
 out. To work on it, set the remotes up as in the table and create the
@@ -435,7 +438,11 @@ What the fork changes:
   120 ms. It sits in front of the speaker on every platform
   (CPAL on macOS and iOS, the AudioTrack on Android):
   `voice/lora/playout.rs`, `CODEC2_PLAYOUT_PREBUFFER_MS`.
-  A frame is a whole packet, so a longer packet is one longer frame.
+  A frame is a whole packet, so a longer packet is one longer frame; the
+  buffer hands it to the speaker 400 ms at a time, each piece just before
+  the last ends, because CPAL's output queue holds one second and keeps
+  only the newest second of anything longer (tema.3 and upstream have the
+  same queue: see Who plays what).
 - **Diagnostics.** An established Codec2 call shows, every 1.5 s,
   "Tx 24 · Rx 31 · Drop 0 · Gaps 1 · Buf 0.6/1.0 s": frames sent and
   received, received frames dropped (no room at the speaker, or past the
@@ -493,7 +500,7 @@ is for; its menu has a line on each choice.
 | Voice messages | Auto, Opus, Codec2 700C, 1200, 1300, 1600, 2400, 3200 | Opus | LXMF audio field, standard modes: 700C `0x03`, 1200 `0x04`, 1300 `0x05`, 1600 `0x07`, 2400 `0x08`, 3200 `0x09`, Opus `0x10`; headerless native Codec2 frames, as Sideband sends |
 | Calls | Opus, Codec2 3200, Codec2 1600 | Opus | the profile a Call starts with: upstream's Opus (`QualityHigh`, adapting), LXST's `BandwidthLow` (3200, 200 ms packets) or `BandwidthVeryLow` (1600, 320 ms) |
 | Radio calls | Codec2 700C, 1200, 1300 | 700C | profile `BandwidthUltraLow` as before; LXST packets keep their Codec2 mode header: 700C `0x00`, 1200 `0x01`, 1300 `0x02` |
-| Sound per radio packet | 400 ms, 800 ms, 1.2 s | 400 ms | the native frames in one LXST packet: 10, 20 or 30 at 40 ms each |
+| Sound per radio packet | 400 ms, 800 ms, 1.2 s (the last two tema.4+ only) | 400 ms | the native frames in one LXST packet: 10, 20 or 30 at 40 ms each |
 
 Settings keys `fork_voice_memo_format` (`auto`, `opus`, `c2` = 700C as
 tema.3 stored it, `c2_1200` … `c2_3200`), `fork_voice_call_codec`
@@ -515,15 +522,34 @@ Who plays what:
   upstream does for every Codec2 profile (`ptt.rs`); an Opus Call adapts
   as before.
 - **Radio calls.** The callee follows ULBW as before, so any peer
-  connects; each end sends what its own settings say, and the receiver
-  plays whatever mode and packet length arrive (rsLXST reads the mode
-  from each packet's header and decodes every whole frame). 700C at
-  400 ms is tema.3's packet byte for byte. 700C in 800 ms or 1.2 s
-  packets plays on tema.3, upstream Ratspeak and Python LXST. 1200 and
-  1300 play on tema.4 and later and on Python LXST; tema.3 and upstream
-  Ratspeak report each packet as an unsupported Codec2 mode (a call error
-  toast) and play nothing, without crashing or playing noise: the Settings
-  line says "Tema Ratspeak only".
+  connects. The Radio call settings apply only to a Radio call this
+  device starts: as the callee of a ULBW call (whose caller may be tema.3
+  or upstream Ratspeak) it sends plain 700C in 400 ms packets, and an
+  ordinary Call that lands on ULBW does the same (`load_radio_transmit`
+  in `voice/lora.rs`). The receiver plays whatever mode and packet length
+  arrive (rsLXST reads the mode from each packet's header and decodes
+  every whole frame). 700C at 400 ms is tema.3's packet byte for byte and
+  plays everywhere. 800 ms and 1.2 s packets are for Tema Ratspeak tema.4
+  and later only, like 1200 and 1300, and the Settings lines say so:
+  tema.3 decodes 700C at any length, but its speaker queue holds one
+  second and keeps only the newest second of a 1.2 s packet, and the
+  playout buffer hands a packet over ~100 ms before the last one ends, so
+  some of each packet is lost; upstream Ratspeak has no playout buffer, so
+  two 800 ms packets arriving together overflow the same queue. Python
+  LXST plays them. 1200 and 1300 play on tema.4 and later and on Python
+  LXST; tema.3 and upstream Ratspeak report each packet as an unsupported
+  Codec2 mode (a call error toast) and play nothing, without crashing or
+  playing noise.
+- Longer packets add delay: the sender waits for the whole packet, and
+  the receiver's playout buffer waits for one and a half packets once
+  that is over a second. Against 400 ms packets, 800 ms adds about
+  0.6 s (0.4 + 0.2) and 1.2 s about 1.6 s (0.8 + 0.8); the Settings
+  lines compute it (`extraDelayMs` in `voice_settings.js`). The call
+  screen holds "Peer is talking" for the buffer's wait plus the longest
+  packet heard plus 1.1 s after the last packet arrives, at least 2.5 s
+  (`rxHoldMs` in `voice_radio.js`, from `radio_stats`' `prebuffer_ms`
+  and `packet_ms`), so neither end takes its turn while the other is
+  still audible.
 - Settings › Voice reads the Radio call settings when the call's audio
   starts; a change takes effect on the next call.
 - Letting go of the button sends the end of the speech: what is left of

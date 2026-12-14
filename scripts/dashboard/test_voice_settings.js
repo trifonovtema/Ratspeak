@@ -136,7 +136,14 @@ function row(ctx, i) {
     assert.strictEqual(row(en, 0).desc, 'Clearer, about 10 KB a minute.', 'what the chosen one is for');
     assert(/push-to-talk/.test(row(en, 1).desc) && /other side follows/.test(row(en, 1).desc));
     assert(/Tema Ratspeak only/.test(row(en, 2).desc));
-    assert.strictEqual(row(en, 3).desc, 'Fewer packets on air, about 0.4 s more delay.');
+    assert.strictEqual(row(en, 3).desc, 'Fewer packets on air, about 0.6 s more delay. Tema Ratspeak only (tema.4 and later).');
+    // The added delay is computed: the whole packet, plus the playout
+    // buffer's one and a half packets once that is over a second.
+    assert.strictEqual(en.settings.extraDelayMs(400), 0);
+    assert.strictEqual(en.settings.extraDelayMs(800), 600);
+    assert.strictEqual(en.settings.extraDelayMs(1200), 1600);
+    assert(/about 1\.6 s more delay\. Tema Ratspeak only/.test(en.settings.choice('radio_packet_ms', 1200).hint));
+    assert(/any Ratspeak/.test(en.settings.choice('radio_packet_ms', 400).hint));
     assert.strictEqual(en.invoked.filter(function(c) { return /^voice_settings/.test(c); }).length, 1, 'read once for both');
 
     // The record button shows the stored choice too.
@@ -208,6 +215,7 @@ function row(ctx, i) {
     assert.deepStrictEqual([0, 1, 2, 3].map(function(i) { return row(ru, i).value; }), ['Авто', 'Opus', 'Codec2 700C', '1,2 с']);
     assert(/иначе Opus/.test(row(ru, 0).desc));
     assert(/Только между Tema Ratspeak/.test(ru.settings.choice('radio', 'c2_1200').hint));
+    assert(/на 1,6 с больше\. Только между Tema Ratspeak/.test(ru.settings.choice('radio_packet_ms', 1200).hint));
     assert.strictEqual(ru.record.attrs['aria-label'], 'Записать голосовое сообщение (Авто)');
     ['memo', 'call', 'radio', 'radio_packet_ms'].forEach(function(name) {
         assert.strictEqual(ru.settings.choices(name).map(function(c) { return c.value; }).join(),

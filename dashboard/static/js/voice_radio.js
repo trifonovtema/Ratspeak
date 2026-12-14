@@ -42,10 +42,14 @@
     // The contact a Radio call is being dialled to, until LXST names its codec.
     var _radioDial = null;
 
-    // The peer counts as talking this long after its last packet: packets
-    // arrive up to 1.5 s apart over LoRa, and each plays up to a second
-    // after it arrives (crates/ratspeak-runtime/src/voice/lora/playout.rs).
+    // The peer counts as talking this long after its last packet: 400 ms
+    // packets arrive up to 1.5 s apart over LoRa, and each plays up to a
+    // second after it arrives (crates/ratspeak-runtime/src/voice/lora/playout.rs).
     var RX_HOLD_MS = 2500;
+    // Longer packets (Settings › Voice) arrive further apart and wait longer
+    // in the playout buffer: the hold is the buffer's wait plus a packet plus
+    // the radio's lateness, which for 400 ms packets gives the 2.5 s above.
+    var RX_LATE_MS = 1100;
     // rsLXST's capture gate ends a press after 10 s (lxmf.js _voiceStartTalk).
     var TALK_LIMIT_MS = 10000;
     var _rxLink = null;
@@ -143,9 +147,18 @@
         var active = _active();
         if (!_pttCall(active) || data.link_id !== active.link_id || !(data.frames > 0)) return;
         _rxLink = data.link_id;
-        _rxUntil = _now() + RX_HOLD_MS;
+        var hold = rxHoldMs(_stats && _stats.link_id === data.link_id ? _stats : null);
+        _rxUntil = _now() + hold;
         clearTimeout(_rxTimer);
-        _rxTimer = setTimeout(_render, RX_HOLD_MS + 20);
+        _rxTimer = setTimeout(_render, hold + 20);
+    }
+
+    // How long the peer counts as talking after its last packet, from the
+    // call's radio_stats (voice/lora/stats.rs): prebuffer_ms and packet_ms.
+    function rxHoldMs(stats) {
+        var prebuffer = Number(stats && stats.prebuffer_ms) || 0;
+        var packet = Number(stats && stats.packet_ms) || 0;
+        return Math.max(RX_HOLD_MS, prebuffer + packet + RX_LATE_MS);
     }
 
     // A short flash of the strip when talking or hearing starts or stops.
@@ -396,6 +409,7 @@
         noteUpdate: noteUpdate,
         receiving: receiving,
         diagText: diagText,
+        rxHoldMs: rxHoldMs,
         talkSecondsLeft: talkSecondsLeft,
         onKeyDown: onKeyDown,
         onKeyUp: onKeyUp

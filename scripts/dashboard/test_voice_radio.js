@@ -206,6 +206,12 @@ function strip() {
     assert.strictEqual(byId['lxst-radio-announcer'].textContent, 'Peer is talking');
     assert.strictEqual(byId['lxst-radio-announcer'].attrs['aria-live'], 'polite');
     assert(timers.some(function(t) { return t.ms === 2520; }), 'redrawn when their turn ends');
+    // Longer packets hold "Peer is talking" longer: the buffer's wait plus a
+    // packet plus the radio's lateness; 400 ms packets keep 2.5 s.
+    assert.strictEqual(radio.rxHoldMs(null), 2500);
+    assert.strictEqual(radio.rxHoldMs({ prebuffer_ms: 1000, packet_ms: 400 }), 2500);
+    assert.strictEqual(radio.rxHoldMs({ prebuffer_ms: 1200, packet_ms: 800 }), 3100);
+    assert.strictEqual(radio.rxHoldMs({ prebuffer_ms: 1800, packet_ms: 1200 }), 4100);
 
     // The diagnostics line follows radio_stats for this call only.
     var main = element('div');
