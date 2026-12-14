@@ -77,6 +77,9 @@ fn payload(stats: &CallStats, link: [u8; 16], profile: Profile) -> Value {
         "gaps": playout::gaps(),
         "buffered_ms": playout::buffered_ms(),
         "prebuffer_ms": playout::prebuffer_ms(),
+        // The longest packet heard: the call screen holds "Peer is talking"
+        // for the buffer plus one packet after the last one arrives.
+        "packet_ms": playout::packet_ms(),
         // This fork's Settings › Voice: what a Radio call sends, when it is
         // not ULBW's own 700C at 400 ms.
         "sending": super::sending_label(profile),

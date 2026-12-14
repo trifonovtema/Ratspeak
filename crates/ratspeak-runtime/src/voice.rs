@@ -368,11 +368,13 @@ static CAPTURE_TAIL: Mutex<Option<CaptureTail>> = Mutex::new(None);
 
 /// This fork: on a release, the speech captured since the last full packet
 /// goes to LXST as a shorter last packet of whole native frames (the last
-/// one padded with silence) before the gate closes; rsLXST sends what was
-/// queued before a release (`AudioTransmitGate::released`). Only while the
-/// press may still send: an expired press has nothing more to say.
+/// one padded with silence) before the gate closes. It is queued on every
+/// release of a push-to-talk call, with no check of the gate here (its
+/// `allows` gives way to contention): rsLXST sends what was queued before
+/// the release of a live press (`AudioTransmitGate::released`) and drops it
+/// after an expired one, so an expired press still sends nothing more.
 fn send_speech_tail(gate: Option<Arc<lxst_telephony::AudioTransmitGate>>) {
-    if gate.is_none_or(|gate| !gate.allows()) {
+    if gate.is_none() {
         return;
     }
     let Ok(slot) = CAPTURE_TAIL.lock() else {
@@ -1488,7 +1490,7 @@ async fn reconcile_audio_session(
     }
 
     stop_audio_session(audio_session.take(), control_tx).await;
-    lora::load_radio_transmit(state); // This fork: what a Radio call sends.
+    lora::load_radio_transmit(state, active.role); // This fork: what a Radio call sends.
     match VoiceAudioSession::start(active.link_id, profile, control_tx.clone()).await {
         Ok(session) => {
             let microphone = session.microphone;
@@ -5135,6 +5137,39 @@ mod tests {
         );
     }
 
+    /// This fork: 1.2 s Radio call packets reach the CPAL speaker whole,
+    /// through the playout buffer and the speaker's one-second queue.
+    #[cfg(not(target_os = "android"))]
+    #[tokio::test(start_paused = true)]
+    async fn long_radio_packets_play_whole_through_the_speaker_queue() {
+        let rate = 8_000usize;
+        for (packet, packets) in [(9_600usize, 6usize), (6_400, 6), (3_200, 8)] {
+            let (tx, rx) = mpsc::channel(AUDIO_SPEAKER_CHANNEL_DEPTH);
+            let mut speaker = lora::rebuffered(rx, rate as u32);
+            // As `start_speaker_side` sizes it: one second, here at 8 kHz.
+            let mut queue = AudioOutputQueue::new(rate, 0);
+            let (mut sent, mut played) = (0, 0);
+            let interval = packet / (rate / 100); // in 10 ms ticks
+            for tick in 0..packets * interval + 600 {
+                if tick % interval == 0 && sent < packets {
+                    tx.send(RawAudioFrame::new(1, vec![0.5; packet]).unwrap())
+                        .await
+                        .unwrap();
+                    sent += 1;
+                }
+                tokio::time::sleep(Duration::from_millis(10)).await;
+                while let Ok(frame) = speaker.try_recv() {
+                    queue.push_samples(frame.samples);
+                }
+                // The device takes 10 ms of audio.
+                played += (0..rate / 100)
+                    .filter(|_| queue.pop_sample() != 0.0)
+                    .count();
+            }
+            assert_eq!(played, packets * packet, "{packet}-sample packets");
+        }
+    }
+
     /// This fork: a release sends what is left of the packet.
     #[test]
     fn a_release_takes_the_unfinished_packet_as_whole_native_frames() {
@@ -5161,10 +5196,10 @@ mod tests {
         assert_eq!(builder.take_tail(160).unwrap().sample_frames(), 320);
     }
 
-    /// This fork: a release sends the tail before the gate closes, and only
-    /// for a press that may still send.
+    /// This fork: every release of a push-to-talk call queues the tail
+    /// before the gate closes, whatever the gate says (rsLXST decides).
     #[test]
-    fn a_release_sends_the_speech_tail_of_a_live_press_only() {
+    fn a_release_queues_the_speech_tail_of_a_push_to_talk_call() {
         let gate = Arc::new(lxst_telephony::AudioTransmitGate::new());
         let builder = Arc::new(Mutex::new(InputFrameBuilder::new(
             1, 8_000, 1, 8_000, 3_200,
@@ -5176,16 +5211,19 @@ mod tests {
             native_frames: 320,
         });
         builder.lock().unwrap().push_interleaved(&vec![0.3; 700]);
-        send_speech_tail(Some(gate.clone()));
-        assert!(sent.try_recv().is_err(), "not pressed: nothing to send");
         assert!(gate.update(1, true));
         send_speech_tail(Some(gate.clone()));
         assert_eq!(sent.try_recv().unwrap().sample_frames(), 960);
-        assert!(gate.update(2, false));
+        send_speech_tail(Some(gate.clone()));
+        assert!(sent.try_recv().is_err(), "taken once");
+        // Even when the gate is busy or the press ran out: rsLXST drops
+        // the tail of an expired press (`the_release_of_an_expired_press_
+        // sends_nothing_more` there).
+        gate.close();
         builder.lock().unwrap().push_interleaved(&vec![0.3; 700]);
         send_speech_tail(Some(gate.clone()));
-        assert!(sent.try_recv().is_err(), "released: nothing more");
-        assert!(gate.update(3, true));
+        assert_eq!(sent.try_recv().unwrap().sample_frames(), 960);
+        builder.lock().unwrap().push_interleaved(&vec![0.3; 700]);
         send_speech_tail(None);
         assert!(sent.try_recv().is_err(), "not a push-to-talk call");
         *CAPTURE_TAIL.lock().unwrap() = None;

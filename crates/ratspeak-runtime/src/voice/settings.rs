@@ -11,13 +11,16 @@
 //!   every Codec2 call they are push-to-talk (`ptt.rs`). The callee follows
 //!   the caller, so the choice applies to calls this device starts.
 //! - **Radio calls** (`fork_voice_radio_codec`, `fork_voice_radio_packet_ms`):
-//!   what a Codec2 700C (ULBW) call sends, the profile staying ULBW so any
-//!   peer connects: Codec2 700C, 1200 or 1300, and 400, 800 or 1200 ms of
-//!   speech per packet (`lxst_telephony::Codec2Transmit`). 700C at 400 ms is
-//!   tema.3's packet byte for byte; longer 700C packets play on any rsLXST or
-//!   Python LXST receiver; 1200 and 1300 need Tema Ratspeak tema.4 or Python
-//!   LXST on the other side (older rsLXST reports them unsupported and plays
-//!   nothing).
+//!   what a Radio call this device starts sends, the profile staying ULBW
+//!   so any peer connects: Codec2 700C, 1200 or 1300, and 400, 800 or
+//!   1200 ms of speech per packet (`lxst_telephony::Codec2Transmit`). As
+//!   the callee of a ULBW call it sends plain 700C at 400 ms
+//!   (`lora::load_radio_transmit`). 700C at 400 ms is tema.3's packet byte
+//!   for byte and plays everywhere. The rest is for Tema Ratspeak tema.4
+//!   and later (and Python LXST): tema.3 and upstream decode 700C at any
+//!   length but their one-second speaker queue loses part of 800 ms and
+//!   1.2 s packets, and they report 1200 and 1300 unsupported and play
+//!   nothing.
 //!
 //! Not offered, because the stack cannot carry them yet: Codec2 450 (no codec
 //! here, and no LXMF client plays it) and a Codec2 2400 call (LXST has no

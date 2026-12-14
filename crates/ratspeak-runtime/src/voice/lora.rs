@@ -50,14 +50,20 @@ pub async fn radio_call<F: std::future::Future>(call: F) -> F::Output {
 }
 
 /// The profile an outgoing call starts with: a Radio call's, or the Calls
-/// choice of Settings › Voice (`settings.rs`).
+/// choice of Settings › Voice (`settings.rs`). Remembers whether this
+/// device's latest call is a Radio call, for `load_radio_transmit`.
 pub(super) fn call_profile(state: &AppState) -> Profile {
-    if RADIO_CALL.try_with(|radio| *radio).unwrap_or(false) {
+    let radio = RADIO_CALL.try_with(|radio| *radio).unwrap_or(false);
+    STARTED_RADIO_CALL.store(radio, Ordering::Relaxed);
+    if radio {
         RADIO_PROFILE
     } else {
         settings::load(&state.db).call.profile()
     }
 }
+
+/// Whether the latest call this device started is a Radio call.
+static STARTED_RADIO_CALL: AtomicBool = AtomicBool::new(false);
 
 const RNODE_TYPES: [&str; 3] = ["RNodeInterface", "RNodeMultiInterface", "RNodeSubInterface"];
 
@@ -65,9 +71,16 @@ const RNODE_TYPES: [&str; 3] = ["RNodeInterface", "RNodeMultiInterface", "RNodeS
 /// audio started (`settings.rs`, `RadioTransmit`).
 static RADIO_TRANSMIT: Mutex<Option<settings::RadioTransmit>> = Mutex::new(None);
 
-/// Reads the Radio call settings for the audio about to start.
-pub(super) fn load_radio_transmit(state: &AppState) {
-    let radio = settings::load(&state.db).radio;
+/// Reads the Radio call settings for the audio about to start. They apply
+/// only to a Radio call this device started: as the callee of a ULBW call,
+/// whose caller may be tema.3 or upstream Ratspeak, it sends plain 700C in
+/// 400 ms packets, which every receiver plays.
+pub(super) fn load_radio_transmit(state: &AppState, role: CallRole) {
+    let radio = if role == CallRole::Outgoing && STARTED_RADIO_CALL.load(Ordering::Relaxed) {
+        settings::load(&state.db).radio
+    } else {
+        settings::RadioTransmit::default()
+    };
     if let Ok(mut slot) = RADIO_TRANSMIT.lock() {
         *slot = Some(radio);
     }
@@ -205,6 +218,7 @@ mod tests {
 
     #[tokio::test]
     async fn only_a_radio_call_starts_as_codec2_700c_push_to_talk() {
+        let _serial = SERIAL.lock().await;
         let (_dir, state) = test_state();
         assert_eq!(call_profile(&state), Profile::QualityHigh);
         assert_eq!(
@@ -229,15 +243,38 @@ mod tests {
         assert_eq!(call_profile(&state), Profile::BandwidthVeryLow);
     }
 
-    #[test]
-    fn a_radio_call_sends_its_settings_and_other_calls_their_profile() {
+    #[tokio::test]
+    async fn only_a_radio_call_this_device_started_sends_its_settings() {
+        let _serial = SERIAL.lock().await;
         let (_dir, state) = test_state();
-        load_radio_transmit(&state);
+        settings::store(&state.db, "radio", "c2_1300").unwrap();
+        settings::store(&state.db, "radio_packet_ms", "800").unwrap();
+        radio_call(async { call_profile(&state) }).await;
+        load_radio_transmit(&state, CallRole::Incoming);
+        assert_eq!(
+            transmit(RADIO_PROFILE),
+            (None, 3_200),
+            "the callee sends plain 700C"
+        );
+        load_radio_transmit(&state, CallRole::Outgoing);
+        assert_eq!(transmit(RADIO_PROFILE).1, 6_400, "our Radio call");
+        // An ordinary Call that ended up on ULBW keeps ULBW's own packet.
+        call_profile(&state);
+        load_radio_transmit(&state, CallRole::Outgoing);
+        assert_eq!(transmit(RADIO_PROFILE), (None, 3_200));
+    }
+
+    #[tokio::test]
+    async fn a_radio_call_sends_its_settings_and_other_calls_their_profile() {
+        let _serial = SERIAL.lock().await;
+        let (_dir, state) = test_state();
+        radio_call(async { call_profile(&state) }).await;
+        load_radio_transmit(&state, CallRole::Outgoing);
         assert_eq!(transmit(RADIO_PROFILE), (None, 3_200), "tema.3's packet");
         settings::store(&state.db, "radio", "c2_1300").unwrap();
         settings::store(&state.db, "radio_packet_ms", "1200").unwrap();
         assert_eq!(transmit(RADIO_PROFILE).1, 3_200, "read when audio starts");
-        load_radio_transmit(&state);
+        load_radio_transmit(&state, CallRole::Outgoing);
         let (sent, samples) = transmit(RADIO_PROFILE);
         let sent = sent.unwrap();
         assert_eq!(
@@ -257,7 +294,7 @@ mod tests {
         }
         settings::store(&state.db, "radio", "c2_700c").unwrap();
         settings::store(&state.db, "radio_packet_ms", "800").unwrap();
-        load_radio_transmit(&state);
+        load_radio_transmit(&state, CallRole::Outgoing);
         let (sent, samples) = transmit(RADIO_PROFILE);
         assert_eq!(
             (sent.unwrap().mode, samples),
@@ -265,11 +302,11 @@ mod tests {
             "700C in longer packets"
         );
         settings::store(&state.db, "radio_packet_ms", "400").unwrap();
-        load_radio_transmit(&state);
+        load_radio_transmit(&state, CallRole::Outgoing);
         assert_eq!(transmit(RADIO_PROFILE), (None, 3_200));
         assert_eq!(sending_label(RADIO_PROFILE), None, "tema.3's packet");
         settings::store(&state.db, "radio", "c2_1300").unwrap();
-        load_radio_transmit(&state);
+        load_radio_transmit(&state, CallRole::Outgoing);
         assert_eq!(
             sending_label(RADIO_PROFILE).as_deref(),
             Some("Codec2 1300 · 400 ms")
@@ -301,6 +338,9 @@ mod tests {
             }
         }
     }
+
+    /// The tests that read or set this module's call statics, one at a time.
+    static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
     fn test_state() -> (tempfile::TempDir, AppState) {
         let dir = tempfile::tempdir().unwrap();
