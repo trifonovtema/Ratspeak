@@ -2944,6 +2944,8 @@ pub fn ratspeak_runtime::vault::unprotect_identity(&std::path::Path, &str) -> co
 pub fn ratspeak_runtime::vault::validate_passcode(&str) -> core::result::Result<(), ratspeak_runtime::vault::VaultError>
 pub fn ratspeak_runtime::vault::write_vault(&std::path::Path, &ratspeak_runtime::vault::EncryptedVault) -> core::result::Result<(), ratspeak_runtime::vault::VaultError>
 pub mod ratspeak_runtime::voice
+pub mod ratspeak_runtime::voice::guard
+pub fn ratspeak_runtime::voice::guard::radio_only_before_call(&ratspeak_runtime::state::AppState, [u8; 16]) -> bool
 pub mod ratspeak_runtime::voice::lora
 pub fn ratspeak_runtime::voice::lora::memo_mode(&ratspeak_runtime::state::AppState, &str) -> core::option::Option<u8>
 pub async fn ratspeak_runtime::voice::lora::radio_call<F: core::future::future::Future>(F) -> <F as core::future::future::Future>::Output
