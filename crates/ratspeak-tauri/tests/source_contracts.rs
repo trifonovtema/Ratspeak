@@ -4969,7 +4969,7 @@ fn android_name_based_jni_boundary_is_pinned_and_final_artifacts_are_inspected()
     let classes = manifest["classes"].as_array().expect("boundary classes");
 
     assert_eq!(manifest["schemaVersion"], 1);
-    assert_eq!(classes.len(), 13);
+    assert_eq!(classes.len(), 14); // This fork: RatspeakAudioRoute.
     assert!(
         classes.iter().any(|class| {
             class["name"] == "org.ratspeak.android.RatspeakNotifications"
@@ -6397,7 +6397,7 @@ fn voice_and_capture_paths_preflight_media_permissions() {
     assert!(voice_audio.contains("active.startThresholdInFrames"));
     assert!(voice_audio.contains("trackSubmittedFrames += writtenFrames.toLong()"));
     let memo_encoding_order = voice_audio
-        .split("if (usage == AudioAttributes.USAGE_MEDIA)")
+        .split("val encodings = if (memo)") // This fork: a memo may play at the ear.
         .nth(1)
         .and_then(|source| source.split("} else {").next())
         .expect("voice memo encoding preference");
@@ -6910,7 +6910,7 @@ fn active_call_surface_is_passive_and_shows_elapsed_duration() {
     assert!(lxmf.contains("function _voiceCallSurfaceAvatarHtml(call, size)"));
     assert!(lxmf.contains("identityAvatar(info.avatarHash || info.address || '', size)"));
     assert!(lxmf.contains("name === 'speaker-on'"));
-    assert!(lxmf.contains("lxstVoiceState.speakerphone ? 'speaker-on' : 'speaker'"));
+    assert!(lxmf.contains("_voiceIcon(speakerOn ? 'speaker-on' : 'speaker', 18)"));
     assert!(lxmf.contains("function _voiceWireHangupProximity(surfaceId, hangupId)"));
     assert!(
         lxmf.contains(
@@ -12339,4 +12339,69 @@ fn an_announce_too_large_to_relay_is_refused_aloud() {
     assert!(warn.contains("ANNOUNCE_TOO_LARGE_MESSAGE"));
     let events = read("dashboard/static/js/tauri_events.js");
     assert!(events.contains("RS.listen('identity_error', function(data) {"));
+}
+
+// This fork: on a phone, calls, Radio calls and voice messages play on the
+// loud speaker or the earpiece (crates/ratspeak-runtime/src/voice/route.rs).
+#[test]
+fn phones_choose_the_speaker_or_the_earpiece() {
+    let root = repo_root();
+    let read = |path: &str| read_source(root.join(path)).expect(path);
+    let lxmf = read("dashboard/static/js/lxmf.js");
+    assert!(lxmf.contains("function _voiceCanRouteSpeaker()"));
+    assert!(lxmf.contains("RS.voiceRoute.callSwitch(active, previousSpeakerphone)"));
+    assert!(lxmf.contains("return 'speaker_forced';"));
+    assert!(lxmf.contains("RS.voiceRoute.watch('call',"));
+    assert!(lxmf.contains("data.state === 'started' && typeof data.speakerphone === 'boolean'"));
+    let memos = read("dashboard/static/js/voice_memos.js");
+    assert!(memos.contains("RS.voiceRoute.memoButtonHtml()"));
+    assert!(memos.contains("RS.voiceRoute.syncMemoPlayer(player, state,"));
+    assert!(memos.contains("restartForRoute: function()"));
+    let index = read("dashboard/index.html");
+    let route_js = index
+        .find("/static/js/voice_route.js")
+        .expect("voice_route.js loads");
+    assert!(route_js < index.find("/static/js/voice_memos.js").unwrap());
+
+    let voice_rs = read("crates/ratspeak-runtime/src/voice.rs");
+    assert!(voice_rs.contains("route::call_start_speaker(&state.db, active.link_id, profile)"));
+    assert!(voice_rs.contains("route::call_switched("));
+    assert!(voice_rs.contains("crate::platform_ios::set_call_speaker(speakerphone)"));
+    assert!(voice_rs.contains("\"startPlaybackForSessionRoute\""));
+    assert!(voice_rs.contains("\"startVoiceMemoPlaybackRoute\""));
+    assert!(
+        voice_rs
+            .contains("const ROUTE_CLASS_NAME: &str = \"org.ratspeak.android.RatspeakAudioRoute\"")
+    );
+    let memo_rs = read("crates/ratspeak-runtime/src/voice_memo.rs");
+    assert!(memo_rs.contains("crate::voice::route::memo_output(&state.db)"));
+    assert!(memo_rs.contains("crate::voice::route::memo_finished()"));
+    let ios = read("crates/ratspeak-runtime/src/platform_ios.rs");
+    assert!(ios.contains("overrideOutputAudioPort: port"));
+    assert!(ios.contains("const PORT_OVERRIDE_SPEAKER: usize = 0x7370_6b72;"));
+    assert!(ios.contains("fn activate_routed_memo_playback("));
+    assert!(ios.contains("restore_session(found)"));
+    let command = read("crates/ratspeak-tauri/src/commands/voice_radio.rs");
+    assert!(command.contains("pub async fn voice_audio_route("));
+    assert!(read("src-tauri/src/lib.rs").contains("voice_radio::voice_audio_route,"));
+
+    let android = "src-tauri/gen/android/app/src/main/java/org/ratspeak/android/";
+    let route_kt = read(&format!("{android}RatspeakAudioRoute.kt"));
+    assert!(route_kt.contains("fun currentOutput(context: Context): String"));
+    assert!(route_kt.contains("manager.registerAudioDeviceCallback(callback, handler)"));
+    assert!(route_kt.contains("if (!preferEarpiece && forceSpeaker)"));
+    let call_audio = read(&format!("{android}RatspeakCallAudio.kt"));
+    assert!(call_audio.contains("role.equals(\"speaker_forced\", ignoreCase = true)"));
+    assert!(call_audio.contains("if (requestedRole != lastRequest)"));
+    assert!(call_audio.contains("watchDevices(manager)"));
+    let memo_audio = read(&format!("{android}RatspeakVoiceMemoAudio.kt"));
+    assert!(memo_audio.contains("fun startPlaybackForSessionRoute("));
+    assert!(memo_audio.contains("\"Ratspeak:VoiceMemoProximity\""));
+    assert!(memo_audio.contains("releasePlaybackRoute(manager)"));
+    let voice_audio = read(&format!("{android}RatspeakVoiceAudio.kt"));
+    assert!(voice_audio.contains("fun startVoiceMemoPlaybackRoute("));
+    assert!(voice_audio.contains("fun routedDeviceType(): Int"));
+    assert!(!voice_audio.contains("trackUsage == AudioAttributes.USAGE_MEDIA"));
+    let rules = read("src-tauri/gen/android/app/proguard-rules.pro");
+    assert!(rules.contains("-keep class org.ratspeak.android.RatspeakAudioRoute { *; }"));
 }

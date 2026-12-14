@@ -134,6 +134,7 @@ ratspeak/
 | Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
 | About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
 | Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; a call ended from the other side says "Peer hung up" or "Connection lost" (needs our rsLXST fork, which also fixes a radio caller that sent and heard nothing); Codec2 calls buffer a second of speech or more; Settings › Voice picks the codec of voice messages (Opus by default, Auto, or Codec2 700C to 3200, also from a long press on the microphone), of Calls (Opus, Codec2 3200 or 1600) and of Radio calls (Codec2 700C, 1200 or 1300, 400 ms to 1.2 s a packet); see [Voice over LoRa](#voice-over-lora) and [Settings › Voice](#settings--voice) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-runtime/src/voice/settings.rs`, `crates/ratspeak-runtime/src/voice_memo/compact.rs`, `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js`, `dashboard/static/js/voice_settings.js` |
+| Speaker or earpiece | on a phone, a button during a Call, a Radio call and a playing voice message puts the sound on the loud speaker or the earpiece; a Call starts at the ear, a Radio call and a voice message out loud, or as last chosen for each; headphones and Bluetooth take the sound, and the button can still force the speaker; see [Speaker or earpiece](#speaker-or-earpiece) | `crates/ratspeak-runtime/src/voice/route.rs`, `crates/ratspeak-runtime/src/platform_ios.rs`, `RatspeakAudioRoute.kt`, `dashboard/static/js/voice_route.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -573,6 +574,56 @@ port in rsLXST has no 450, C codec2 1.1 and later dropped it, and no LXMF
 client plays it) and a Codec2 2400 Call (LXST has no 2400 profile, so the
 peer could not negotiate it). Several frames per packet in the LXST
 sense, firmware CSMA and radio presets are out of scope.
+
+#### Speaker or earpiece
+
+Phones only (iPhone and Android); a computer shows nothing new. The
+button is in the call strip during a Call and a Radio call, and beside
+the time of the voice message that is playing. Its icon and label say
+where the sound plays now (speaker, earpiece, headphones, Bluetooth) and
+what a tap does ("Sound on the earpiece. Use speaker").
+
+| Sound | Starts on | Setting key |
+|---|---|---|
+| Call | the earpiece | `fork_voice_route_call` |
+| Radio call | the loud speaker | `fork_voice_route_radio` |
+| Voice message | the loud speaker | `fork_voice_route_memo` |
+
+Each kind keeps the last choice (`speaker` or `earpiece`, in the
+`settings` table; anything else reads as the default). Command
+`voice_audio_route { kind, route, force_speaker }` stores a choice and,
+with no arguments, answers with the three choices, the output now
+(`speaker`, `earpiece`, `headphones`, `bluetooth`, `other`, or none on a
+computer) and whether a voice message is forced to the speaker. A switch
+during a call goes through `voice_restart_speaker` as before, which now
+also stores the choice for the call's kind.
+
+- **Headphones and Bluetooth.** Wired headphones, a USB headset, a
+  Bluetooth headset or AirPods take the sound when connected, whatever the
+  choice. The button then offers the speaker; that tap forces the speaker
+  past them for the rest of this call or this message (Android: the
+  route `speaker_forced`; iOS: `overrideOutputAudioPort` to the speaker).
+  The force ends when the sound ends, when the button is tapped again,
+  or when a headset is connected; unplugging falls back to the choice.
+  The choice stored is still "speaker".
+- **iOS.** A call uses `AVAudioSessionCategoryPlayAndRecord` with
+  `VoiceChat`, `AllowBluetooth`, and `DefaultToSpeaker` on the speaker; a
+  switch changes the session in place, without restarting the call's
+  audio. A voice message on the earpiece (or forced to the speaker) plays
+  in `PlayAndRecord` with the default mode and `AllowBluetoothA2DP`; the
+  microphone is never started for it, and the session found before it
+  (category, mode, options) is put back when it stops. A voice message on
+  the speaker without headphones plays in `Playback` as before.
+- **Android.** A call uses `MODE_IN_COMMUNICATION` and, on Android 12 and
+  later, `setCommunicationDevice` (speaker, headset or earpiece), with
+  `setSpeakerphoneOn` before that; the mode goes back to normal when the
+  call ends. A voice message on the earpiece plays as voice communication
+  in the same mode, with the proximity sensor turning the screen off at
+  the ear, and gives the mode back when it stops (unless a call holds
+  it). A voice message on the speaker plays as media, as before. An
+  `AudioDeviceCallback` follows headsets coming and going.
+- A switch during a voice message restarts it where it was, on the new
+  route (a short gap). Calls keep the proximity sensor as before.
 
 Hardware test plan (two boards, Mac and iPhone, each on its own board):
 

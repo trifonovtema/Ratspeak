@@ -795,6 +795,8 @@ pub async fn start_native_playback(
     invalidate_playback_session_locked(state).await;
 
     let lease_id = next_nonzero_generation(&state.voice_memo_playback_generation);
+    // This fork: the loud speaker, the earpiece or headphones (voice/route.rs).
+    let route = crate::voice::route::memo_output(&state.db);
     let duration_ms = parsed.duration_ms();
     let position_ms = if requested_position_ms >= duration_ms {
         0
@@ -816,7 +818,7 @@ pub async fn start_native_playback(
             }
         };
         let platform_audio_session =
-            match crate::voice::start_platform_voice_memo_playback_session(lease_id) {
+            match crate::voice::start_platform_voice_memo_playback_session(lease_id, route) {
                 Ok(session) => session,
                 Err(error) => {
                     let _ = started_tx.send(Err(error));
@@ -827,6 +829,7 @@ pub async fn start_native_playback(
             format.sample_rate(),
             position_ms,
             duration_ms,
+            route,
         ) {
             Ok(output) => output,
             Err(error) => {
@@ -989,6 +992,7 @@ async fn drive_native_playback(
                     );
                 }
                 if output.finished() {
+                    crate::voice::route::memo_finished(); // This fork: headphones take the next one again.
                     state.emit_to_all(
                         "voice_memo_playback",
                         serde_json::json!({

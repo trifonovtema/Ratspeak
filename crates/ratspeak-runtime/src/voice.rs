@@ -35,6 +35,7 @@ use crate::state::{ActivityRequestFence, AppState};
 
 pub mod lora; // This fork: voice over a LoRa radio.
 mod ptt;
+pub mod route; // This fork: the loud speaker or the earpiece on a phone.
 pub mod settings; // This fork: Settings › Voice.
 
 const AUDIO_FRAME_CHANNEL_DEPTH: usize = 8;
@@ -1377,6 +1378,36 @@ async fn handle_voice_audio_control(
             if active.status != SignallingStatus::Established {
                 return;
             }
+            // This fork: remembered for this call and for its kind; on iOS
+            // the switch is the session's route, the streams keep playing
+            // (voice/route.rs).
+            route::call_switched(
+                &state.db,
+                active.link_id,
+                active.profile.unwrap_or(Profile::DEFAULT),
+                speakerphone,
+            );
+            #[cfg(target_os = "ios")]
+            if let Some(session) = audio_session.as_ref() {
+                let routed = crate::platform_ios::set_call_speaker(speakerphone);
+                state.emit_to_all(
+                    "voice_call_update",
+                    json!({
+                        "type": "audio",
+                        "state": if routed.is_ok() { "restarted" } else { "speaker_restart_failed" },
+                        "link_id": hex::encode(session.link_id),
+                        "profile": profile_key(session.profile),
+                        "running": session.running(),
+                        "microphone": session.microphone,
+                        "microphone_muted": microphone_muted(),
+                        "speaker": session.speaker,
+                        "speakerphone": speakerphone,
+                        "warnings": routed.err().into_iter().collect::<Vec<_>>(),
+                    }),
+                );
+                emit_snapshot(state, snapshot, audio_session.as_ref());
+                return;
+            }
 
             if let Some(session) = audio_session.as_mut() {
                 match session.restart_speaker(control_tx.clone()).await {
@@ -1435,6 +1466,7 @@ async fn reconcile_audio_session(
 ) {
     let Some(active) = snapshot.active_call.as_ref() else {
         ptt::clear();
+        route::clear_call(); // This fork: the next call starts from the stored choice.
         stop_audio_session(audio_session.take(), control_tx).await;
         *audio_failure = None;
         return;
@@ -1491,7 +1523,10 @@ async fn reconcile_audio_session(
 
     stop_audio_session(audio_session.take(), control_tx).await;
     lora::load_radio_transmit(state, active.role); // This fork: what a Radio call sends.
-    match VoiceAudioSession::start(active.link_id, profile, control_tx.clone()).await {
+    // This fork: the speaker or the earpiece, as this call had it or as stored (voice/route.rs).
+    let speakerphone = route::call_start_speaker(&state.db, active.link_id, profile);
+    match VoiceAudioSession::start(active.link_id, profile, control_tx.clone(), speakerphone).await
+    {
         Ok(session) => {
             let microphone = session.microphone;
             let speaker = session.speaker;
@@ -1518,6 +1553,7 @@ async fn reconcile_audio_session(
                     "microphone": microphone,
                     "microphone_muted": microphone_muted(),
                     "speaker": speaker,
+                    "speakerphone": speakerphone, // This fork: voice/route.rs.
                     "warnings": warnings,
                 }),
             );
@@ -1656,6 +1692,7 @@ fn emit_snapshot(
             "microphone": session.microphone,
             "microphone_muted": microphone_muted(),
             "speaker": session.speaker,
+            "speakerphone": route::call_speakerphone(session.link_id), // This fork: voice/route.rs.
         })),
         "active_call": snapshot.active_call.as_ref().map(active_call_payload),
     });
@@ -2005,6 +2042,7 @@ pub(crate) struct PlatformVoiceAudioSession {
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub(crate) struct PlatformVoiceAudioSession;
 
+#[cfg_attr(target_os = "ios", allow(dead_code))] // This fork: iOS calls use start_platform_call_audio_session.
 pub(crate) fn start_platform_voice_audio_session() -> VoiceResult<PlatformVoiceAudioSession> {
     #[cfg(target_os = "ios")]
     {
@@ -2019,6 +2057,21 @@ pub(crate) fn start_platform_voice_audio_session() -> VoiceResult<PlatformVoiceA
     #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
         Ok(PlatformVoiceAudioSession)
+    }
+}
+
+/// This fork: a call's session starts on the speaker or at the ear
+/// (voice/route.rs). Android routes calls in `RatspeakCallAudio` instead.
+fn start_platform_call_audio_session(speakerphone: bool) -> VoiceResult<PlatformVoiceAudioSession> {
+    #[cfg(target_os = "ios")]
+    {
+        crate::platform_ios::VoiceAudioSessionGuard::activate_call(speakerphone)
+    }
+
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = speakerphone;
+        start_platform_voice_audio_session()
     }
 }
 
@@ -2059,16 +2112,17 @@ pub(crate) struct PlatformVoiceMemoPlaybackSession {
 #[cfg(any(target_os = "ios", target_os = "android"))]
 pub(crate) fn start_platform_voice_memo_playback_session(
     lease_id: u64,
+    route: route::MemoOutput, // This fork: voice/route.rs.
 ) -> VoiceResult<PlatformVoiceMemoPlaybackSession> {
     #[cfg(target_os = "ios")]
     {
-        crate::platform_ios::VoiceMemoPlaybackSessionGuard::activate(lease_id)
+        crate::platform_ios::VoiceMemoPlaybackSessionGuard::activate(lease_id, route)
     }
 
     #[cfg(target_os = "android")]
     {
         let token = crate::voice_memo::format_playback_lease_id(lease_id);
-        android_voice_audio::VoiceMemoPlaybackAudioSessionGuard::start(&token)
+        android_voice_audio::VoiceMemoPlaybackAudioSessionGuard::start(&token, route)
             .map(|guard| PlatformVoiceMemoPlaybackSession { _guard: guard })
     }
 }
@@ -2081,7 +2135,7 @@ struct PlatformCallAudioSession;
 
 #[cfg(not(target_os = "android"))]
 impl PlatformCallAudioSession {
-    fn start(_link_id: [u8; 16]) -> VoiceResult<Self> {
+    fn start(_link_id: [u8; 16], _speakerphone: bool) -> VoiceResult<Self> {
         Ok(Self)
     }
 
@@ -2312,11 +2366,12 @@ impl VoiceAudioSession {
         link_id: [u8; 16],
         profile: Profile,
         control_tx: mpsc::Sender<TelephonyControl>,
+        speakerphone: bool, // This fork: voice/route.rs.
     ) -> VoiceResult<Self> {
         ensure_android_audio_context()?;
         VOICE_MICROPHONE_MUTED.store(false, Ordering::Relaxed);
-        let mut call_audio_session = PlatformCallAudioSession::start(link_id)?;
-        let platform_audio_session = start_platform_voice_audio_session()?;
+        let mut call_audio_session = PlatformCallAudioSession::start(link_id, speakerphone)?;
+        let platform_audio_session = start_platform_call_audio_session(speakerphone)?;
         let host = cpal::default_host();
         let target_sample_rate = profile.sample_rate_hz();
 
@@ -3756,6 +3811,7 @@ pub(crate) fn start_voice_memo_output(
     source_sample_rate: u32,
     start_position_ms: u32,
     duration_ms: u32,
+    _route: route::MemoOutput, // This fork: the session routes iOS (platform_ios.rs).
 ) -> VoiceResult<NativeVoiceMemoOutput> {
     let host = cpal::default_host();
     let output_device = host
@@ -3800,12 +3856,14 @@ pub(crate) fn start_voice_memo_output(
     source_sample_rate: u32,
     start_position_ms: u32,
     duration_ms: u32,
+    route: route::MemoOutput, // This fork: voice/route.rs.
 ) -> VoiceResult<NativeVoiceMemoOutput> {
     let output_sample_rate = NativeVoiceMemoOutput::OUTPUT_SAMPLE_RATE;
     let start_position_ms = start_position_ms.min(duration_ms);
     android_voice_audio::start_voice_memo_playback(
         output_sample_rate,
         NativeVoiceMemoOutput::OUTPUT_CHANNELS,
+        route,
     )?;
     let startup_frames = android_voice_audio::voice_memo_startup_prime_frames()?;
     if startup_frames == 0 {
@@ -4224,6 +4282,8 @@ mod android_voice_audio {
     const CLASS_NAME: &str = "org.ratspeak.android.RatspeakVoiceAudio";
     const CALL_CLASS_NAME: &str = "org.ratspeak.android.RatspeakCallAudio";
     const VOICE_MEMO_CLASS_NAME: &str = "org.ratspeak.android.RatspeakVoiceMemoAudio";
+    // This fork: what plays now, for the speaker/earpiece control (voice/route.rs).
+    const ROUTE_CLASS_NAME: &str = "org.ratspeak.android.RatspeakAudioRoute";
     static APP_CLASS_LOADER: OnceLock<GlobalRef> = OnceLock::new();
 
     pub struct VoiceMemoAudioSessionGuard {
@@ -4264,8 +4324,8 @@ mod android_voice_audio {
     }
 
     impl VoiceMemoPlaybackAudioSessionGuard {
-        pub fn start(token: &str) -> VoiceResult<Self> {
-            match start_voice_memo_playback_session(token)? {
+        pub fn start(token: &str, route: super::route::MemoOutput) -> VoiceResult<Self> {
+            match start_voice_memo_playback_session(token, route)? {
                 0 => Ok(Self {
                     token: token.to_string(),
                 }),
@@ -4333,25 +4393,64 @@ mod android_voice_audio {
         })
     }
 
-    fn start_voice_memo_playback_session(token: &str) -> VoiceResult<i32> {
+    fn start_voice_memo_playback_session(
+        token: &str,
+        route: super::route::MemoOutput,
+    ) -> VoiceResult<i32> {
         with_env(|env| {
             let class = find_app_class(env, VOICE_MEMO_CLASS_NAME)?;
             let context = get_app_context(env)?;
             let token = env
                 .new_string(token)
                 .map_err(|e| format!("voice memo playback token: {e}"))?;
+            // This fork: media, the earpiece or the forced speaker (voice/route.rs).
+            let route = env
+                .new_string(route.key())
+                .map_err(|e| format!("voice memo playback route: {e}"))?;
             env.call_static_method(
                 class,
-                "startPlaybackForSession",
-                "(Landroid/content/Context;Ljava/lang/String;)I",
-                &[JValue::Object(context), JValue::Object(token.into())],
+                "startPlaybackForSessionRoute",
+                "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)I",
+                &[
+                    JValue::Object(context),
+                    JValue::Object(token.into()),
+                    JValue::Object(route.into()),
+                ],
             )
             .map_err(|e| {
                 clear_exception(env);
-                format!("RatspeakVoiceMemoAudio.startPlaybackForSession: {e}")
+                format!("RatspeakVoiceMemoAudio.startPlaybackForSessionRoute: {e}")
             })?
             .i()
-            .map_err(|e| format!("RatspeakVoiceMemoAudio.startPlaybackForSession result: {e}"))
+            .map_err(|e| format!("RatspeakVoiceMemoAudio.startPlaybackForSessionRoute result: {e}"))
+        })
+    }
+
+    /// This fork: "speaker", "earpiece", "headphones", "bluetooth", "other"
+    /// or "" (voice/route.rs, `RatspeakAudioRoute.currentOutput`).
+    pub fn current_output() -> VoiceResult<String> {
+        with_env(|env| {
+            let class = find_app_class(env, ROUTE_CLASS_NAME)?;
+            let context = get_app_context(env)?;
+            let value = env
+                .call_static_method(
+                    class,
+                    "currentOutput",
+                    "(Landroid/content/Context;)Ljava/lang/String;",
+                    &[JValue::Object(context)],
+                )
+                .map_err(|e| {
+                    clear_exception(env);
+                    format!("RatspeakAudioRoute.currentOutput: {e}")
+                })?
+                .l()
+                .map_err(|e| format!("RatspeakAudioRoute.currentOutput result: {e}"))?;
+            if value.is_null() {
+                return Ok(String::new());
+            }
+            env.get_string(JString::from(value))
+                .map(|value| value.into())
+                .map_err(|e| format!("RatspeakAudioRoute.currentOutput string: {e}"))
         })
     }
 
@@ -4405,7 +4504,7 @@ mod android_voice_audio {
     }
 
     impl CallAudioSessionGuard {
-        pub fn start(link_id: [u8; 16]) -> VoiceResult<Self> {
+        pub fn start(link_id: [u8; 16], speakerphone: bool) -> VoiceResult<Self> {
             let token = hex::encode(link_id);
             with_env(|env| {
                 let class = find_app_class(env, CALL_CLASS_NAME)?;
@@ -4413,8 +4512,9 @@ mod android_voice_audio {
                 let native_token = env
                     .new_string(&token)
                     .map_err(|e| format!("call session token: {e}"))?;
+                // This fork: the stored choice for the call's kind (voice/route.rs).
                 let route = env
-                    .new_string("earpiece")
+                    .new_string(if speakerphone { "speaker" } else { "earpiece" })
                     .map_err(|e| format!("call initial route: {e}"))?;
                 let started = env
                     .call_static_method(
@@ -4525,25 +4625,36 @@ mod android_voice_audio {
         })
     }
 
-    pub fn start_voice_memo_playback(sample_rate_hz: u32, channels: usize) -> VoiceResult<()> {
+    pub fn start_voice_memo_playback(
+        sample_rate_hz: u32,
+        channels: usize,
+        route: super::route::MemoOutput,
+    ) -> VoiceResult<()> {
         with_env(|env| {
             let class = find_app_class(env, CLASS_NAME)?;
+            // This fork: the earpiece and the forced speaker play as a call does (voice/route.rs).
+            let route = env
+                .new_string(route.key())
+                .map_err(|e| format!("voice memo output route: {e}"))?;
             let ok = env
                 .call_static_method(
                     class,
-                    "startVoiceMemoPlayback",
-                    "(II)Z",
+                    "startVoiceMemoPlaybackRoute",
+                    "(IILjava/lang/String;)Z",
                     &[
                         JValue::Int(sample_rate_hz as i32),
                         JValue::Int(channels as i32),
+                        JValue::Object(route.into()),
                     ],
                 )
                 .map_err(|e| {
                     clear_exception(env);
-                    format!("RatspeakVoiceAudio.startVoiceMemoPlayback: {e}")
+                    format!("RatspeakVoiceAudio.startVoiceMemoPlaybackRoute: {e}")
                 })?
                 .z()
-                .map_err(|e| format!("RatspeakVoiceAudio.startVoiceMemoPlayback result: {e}"))?;
+                .map_err(|e| {
+                    format!("RatspeakVoiceAudio.startVoiceMemoPlaybackRoute result: {e}")
+                })?;
             if ok {
                 Ok(())
             } else {

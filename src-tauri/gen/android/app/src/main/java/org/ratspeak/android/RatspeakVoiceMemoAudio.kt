@@ -1,5 +1,6 @@
 package org.ratspeak.android
 
+import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
@@ -7,6 +8,7 @@ import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 
 /** Exact-session Android audio ownership for Rust voice-memo capture. */
 object RatspeakVoiceMemoAudio {
@@ -25,6 +27,12 @@ object RatspeakVoiceMemoAudio {
     private var previousMode = AudioManager.MODE_NORMAL
     private var cleanupRetryToken: String? = null
     private var cleanupRetryAttempt = 0
+    // This fork: a voice message at the ear ("earpiece") or on the speaker
+    // forced past headphones ("speaker") plays as communication audio;
+    // "media" is upstream's media route (crates/ratspeak-runtime/src/voice/route.rs).
+    private var playbackRoute = "media"
+    private var playbackDeviceWatch: RatspeakAudioRoute.DeviceWatch? = null
+    private var proximityWakeLock: PowerManager.WakeLock? = null
 
     @JvmStatic
     fun isActive(): Boolean = ownerToken != null || playbackOwnerToken != null
@@ -115,7 +123,21 @@ object RatspeakVoiceMemoAudio {
 
     /** Acquire an exact media-output lease without promoting microphone capture. */
     @JvmStatic
-    fun startPlaybackForSession(context: Context, sessionToken: String): Int = synchronized(lock) {
+    fun startPlaybackForSession(context: Context, sessionToken: String): Int =
+        startPlaybackForSessionRoute(context, sessionToken, "media")
+
+    /**
+     * This fork: the same lease on a route: "media" (the speaker, or
+     * headphones when connected), "earpiece" (or headphones) or "speaker"
+     * (forced past headphones). The last two play as communication audio,
+     * the only way Android reaches the earpiece; the microphone stays off.
+     */
+    @JvmStatic
+    fun startPlaybackForSessionRoute(
+        context: Context,
+        sessionToken: String,
+        route: String,
+    ): Int = synchronized(lock) {
         if (!RatspeakMobilePolicy.validCallSessionToken(sessionToken)) {
             return fail("invalid_playback_session", START_PLATFORM_UNAVAILABLE)
         }
@@ -127,15 +149,32 @@ object RatspeakVoiceMemoAudio {
         val application = context.applicationContext
         val manager = application.getSystemService(AudioManager::class.java)
             ?: return fail("audio_manager", START_PLATFORM_UNAVAILABLE)
+        val routed = route == "earpiece" || route == "speaker"
         previousMode = manager.mode
-        if (!requestPlaybackFocus(manager, application, sessionToken)) {
+        if (!requestPlaybackFocus(manager, application, sessionToken, routed)) {
             return fail("playback_audio_focus", START_BUSY)
         }
-        try {
-            manager.mode = AudioManager.MODE_NORMAL
-        } catch (_: Throwable) {
-            releaseAudio(manager)
-            return fail("playback_mode", START_PLATFORM_UNAVAILABLE)
+        if (routed) {
+            if (!RatspeakAudioRoute.applyCommunicationRoute(
+                    manager,
+                    preferEarpiece = route == "earpiece",
+                    forceSpeaker = route == "speaker",
+                )) {
+                RatspeakAudioRoute.clearCommunicationRoute(manager)
+                releaseAudio(manager)
+                return fail("playback_route", START_PLATFORM_UNAVAILABLE)
+            }
+            playbackRoute = route
+            if (route == "earpiece") acquireProximity(application)
+            watchPlaybackDevices(manager)
+        } else {
+            try {
+                manager.mode = AudioManager.MODE_NORMAL
+            } catch (_: Throwable) {
+                releaseAudio(manager)
+                return fail("playback_mode", START_PLATFORM_UNAVAILABLE)
+            }
+            playbackRoute = "media"
         }
         playbackOwnerToken = sessionToken
         lastStartFailure = ""
@@ -201,6 +240,7 @@ object RatspeakVoiceMemoAudio {
         manager: AudioManager,
         context: Context,
         sessionToken: String,
+        communication: Boolean = false,
     ): Boolean {
         lateinit var listener: AudioManager.OnAudioFocusChangeListener
         listener = AudioManager.OnAudioFocusChangeListener { change ->
@@ -212,7 +252,13 @@ object RatspeakVoiceMemoAudio {
         val result = try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val attributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setUsage(
+                        if (communication) {
+                            AudioAttributes.USAGE_VOICE_COMMUNICATION
+                        } else {
+                            AudioAttributes.USAGE_MEDIA
+                        },
+                    )
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build()
                 val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
@@ -229,7 +275,7 @@ object RatspeakVoiceMemoAudio {
                 @Suppress("DEPRECATION")
                 val focusResult = manager.requestAudioFocus(
                     listener,
-                    AudioManager.STREAM_MUSIC,
+                    if (communication) AudioManager.STREAM_VOICE_CALL else AudioManager.STREAM_MUSIC,
                     AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
                 )
                 if (focusResult == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
@@ -287,7 +333,61 @@ object RatspeakVoiceMemoAudio {
     private fun finishPlaybackStop(context: Context, sessionToken: String) {
         if (playbackOwnerToken != sessionToken) return
         playbackOwnerToken = null
-        context.getSystemService(AudioManager::class.java)?.let(::releaseAudio)
+        val manager = context.getSystemService(AudioManager::class.java)
+        releasePlaybackRoute(manager)
+        manager?.let(::releaseAudio)
+    }
+
+    /** This fork: undoes an earpiece or forced-speaker route; the mode follows in releaseAudio. */
+    private fun releasePlaybackRoute(manager: AudioManager?) {
+        val routed = playbackRoute != "media"
+        playbackRoute = "media"
+        playbackDeviceWatch?.stop()
+        playbackDeviceWatch = null
+        releaseProximity()
+        if (routed && manager != null && !RatspeakCallAudio.isActive()) {
+            RatspeakAudioRoute.clearCommunicationRoute(manager)
+        }
+    }
+
+    /** A headset coming or going moves the message at once; a new headset ends a forced speaker. */
+    private fun watchPlaybackDevices(manager: AudioManager) {
+        playbackDeviceWatch?.stop()
+        playbackDeviceWatch = RatspeakAudioRoute.DeviceWatch(manager) { headsetAdded ->
+            synchronized(lock) {
+                if (playbackOwnerToken == null || playbackRoute == "media") return@synchronized
+                // The speaker stays the choice, but no longer past the new headset.
+                if (headsetAdded && playbackRoute == "speaker") playbackRoute = "speaker_unforced"
+                RatspeakAudioRoute.applyCommunicationRoute(
+                    manager,
+                    preferEarpiece = playbackRoute == "earpiece",
+                    forceSpeaker = playbackRoute == "speaker",
+                )
+            }
+        }.also { it.start() }
+    }
+
+    @SuppressLint("WakelockTimeout")
+    private fun acquireProximity(context: Context) {
+        // At the ear the screen goes dark, as in a call (RatspeakCallAudio).
+        val power = context.getSystemService(PowerManager::class.java) ?: return
+        try {
+            if (!power.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) return
+            val wakeLock = power.newWakeLock(
+                PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK,
+                "Ratspeak:VoiceMemoProximity",
+            ).apply { setReferenceCounted(false) }
+            wakeLock.acquire()
+            proximityWakeLock = wakeLock
+        } catch (_: Throwable) {}
+    }
+
+    private fun releaseProximity() {
+        val wakeLock = proximityWakeLock ?: return
+        proximityWakeLock = null
+        try {
+            if (wakeLock.isHeld) wakeLock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
+        } catch (_: Throwable) {}
     }
 
     private fun releaseAudio(manager: AudioManager) {

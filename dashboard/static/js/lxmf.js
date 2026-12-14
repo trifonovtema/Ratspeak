@@ -221,6 +221,7 @@ var lxstVoiceState = {
     audioSpeaker: false,
     microphoneMuted: false,
     speakerphone: false,
+    speakerForced: false, // This fork: the speaker past connected headphones (voice_route.js).
     lastAudioWarningKey: null,
     lastDialHash: null,
     lastError: null,
@@ -403,6 +404,7 @@ function _voiceResetCallControls() {
     _voiceSpeakerRestartToken++;
     lxstVoiceState.microphoneMuted = false;
     lxstVoiceState.speakerphone = false;
+    lxstVoiceState.speakerForced = false;
 }
 
 function _voiceTrackEstablished(active) {
@@ -417,6 +419,8 @@ function _voiceTrackEstablished(active) {
         lxstVoiceState.establishedLinkId = active.link_id;
         lxstVoiceState.establishedAtMs = Date.now();
         _voiceResetCallControls();
+        // This fork: a call starts at the ear, a Radio call on the speaker, or as last chosen (voice_route.js).
+        if (window.RS && RS.voiceRoute) lxstVoiceState.speakerphone = RS.voiceRoute.preferred(RS.voiceRoute.kindOfCall(active)) === 'speaker';
     }
     _voiceSyncElapsedTimer();
 }
@@ -430,7 +434,13 @@ function _androidCallRouteBridge() {
 }
 
 function _voiceNativeRouteName() {
+    if (lxstVoiceState.speakerphone && lxstVoiceState.speakerForced) return 'speaker_forced'; // This fork: RatspeakCallAudio.
     return lxstVoiceState.speakerphone ? 'speaker' : 'earpiece';
+}
+
+// This fork: phones choose the speaker or the earpiece (voice_route.js); Android also routes natively.
+function _voiceCanRouteSpeaker() {
+    return !!_androidCallRouteBridge() || !!(window.RS && RS.voiceRoute && RS.voiceRoute.phone());
 }
 
 function _voicePrimeNativeCallRoute() {
@@ -700,15 +710,19 @@ function _voiceRenderCallSurface(ids) {
         muteBtn.innerHTML = _voiceIcon('mic', 18);
     }
     if (speakerBtn) {
-        var canRouteSpeaker = !!_androidCallRouteBridge();
-        var speakerLabel = lxstVoiceState.speakerphone ? 'Use earpiece' : 'Use speaker';
+        var canRouteSpeaker = _voiceCanRouteSpeaker();
+        // This fork: shows where the sound plays (speaker, earpiece, headphones, Bluetooth) and what a tap does (voice_route.js).
+        var route = window.RS && RS.voiceRoute ? RS.voiceRoute.describe(lxstVoiceState.speakerphone) : null;
+        if (route && lxstVoiceState.speakerForced && RS.voiceRoute.headsetTookOver()) lxstVoiceState.speakerForced = false;
+        var speakerLabel = route ? route.title : (lxstVoiceState.speakerphone ? 'Use earpiece' : 'Use speaker');
+        var speakerOn = route ? route.onSpeaker : !!lxstVoiceState.speakerphone;
         speakerBtn.style.display = showCallControls && canRouteSpeaker ? '' : 'none';
         speakerBtn.disabled = !(showCallControls && canRouteSpeaker);
-        speakerBtn.classList.toggle('is-on', !!lxstVoiceState.speakerphone);
-        speakerBtn.setAttribute('aria-pressed', lxstVoiceState.speakerphone ? 'true' : 'false');
+        speakerBtn.classList.toggle('is-on', speakerOn);
+        speakerBtn.removeAttribute('aria-pressed');
         speakerBtn.setAttribute('title', speakerLabel);
         speakerBtn.setAttribute('aria-label', speakerLabel);
-        speakerBtn.innerHTML = _voiceIcon(lxstVoiceState.speakerphone ? 'speaker-on' : 'speaker', 18);
+        speakerBtn.innerHTML = route ? RS.voiceRoute.icon(route.icon, 18) : _voiceIcon(speakerOn ? 'speaker-on' : 'speaker', 18);
     }
     if (window.RS && RS.voiceRadio) RS.voiceRadio.decorate(surface, controls, peer); // This fork: Radio calls (voice_radio.js).
 }
@@ -983,9 +997,16 @@ function _voiceToggleMute() {
 
 function _voiceToggleSpeaker() {
     var active = lxstVoiceState.active;
-    if (!active || active.status !== 'established' || !_androidCallRouteBridge()) return;
+    if (!active || active.status !== 'established' || !_voiceCanRouteSpeaker()) return;
     var previousSpeakerphone = lxstVoiceState.speakerphone;
+    var previousForced = lxstVoiceState.speakerForced;
     var nextSpeakerphone = !previousSpeakerphone;
+    // This fork: from headphones a tap goes to the speaker, past them (voice_route.js).
+    if (window.RS && RS.voiceRoute) {
+        var routeSwitch = RS.voiceRoute.callSwitch(active, previousSpeakerphone);
+        nextSpeakerphone = routeSwitch.speakerphone;
+        lxstVoiceState.speakerForced = routeSwitch.forced;
+    }
     var restartToken = ++_voiceSpeakerRestartToken;
     lxstVoiceState.speakerphone = nextSpeakerphone;
     _voiceHaptic('selection');
@@ -996,6 +1017,7 @@ function _voiceToggleSpeaker() {
         RS.invoke('voice_restart_speaker', { args: { speakerphone: nextSpeakerphone } }).catch(function(err) {
             if (restartToken !== _voiceSpeakerRestartToken) return;
             lxstVoiceState.speakerphone = previousSpeakerphone;
+            lxstVoiceState.speakerForced = previousForced;
             _voiceNativeAudioRouteToken = null;
             _voiceHaptic('error');
             _voiceNotify((err && err.message) || 'Could not switch audio route');
@@ -1054,6 +1076,8 @@ function renderVoiceUi() {
     _voiceSyncElapsedTimer();
     _voiceSyncRingtone();
     _voiceSyncNativeAudioRoute();
+    // This fork: where the call's sound plays, asked while it is up (voice_route.js).
+    if (window.RS && RS.voiceRoute) RS.voiceRoute.watch('call', !!(active && active.status === 'established') && _voiceCanRouteSpeaker());
 }
 
 function renderVoiceIncomingSheet() {
@@ -1212,6 +1236,12 @@ function _voiceHandleUpdate(data) {
             _voiceNotify(failedMessage);
         }
     } else if (data.type === 'audio') {
+        // This fork: a call's audio starts where Rust put it (voice/route.rs).
+        if (data.state === 'started' && typeof data.speakerphone === 'boolean' && lxstVoiceState.active &&
+            lxstVoiceState.active.link_id === data.link_id && data.speakerphone !== lxstVoiceState.speakerphone) {
+            lxstVoiceState.speakerphone = data.speakerphone;
+            lxstVoiceState.speakerForced = false;
+        }
         lxstVoiceState.audioRunning = !!data.running;
         lxstVoiceState.audioMicrophone = !!data.microphone;
         lxstVoiceState.audioSpeaker = !!data.speaker;

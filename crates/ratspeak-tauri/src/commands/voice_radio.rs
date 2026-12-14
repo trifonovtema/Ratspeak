@@ -2,6 +2,8 @@
 //! Settings › Voice: the voice message format (also chosen with a long press
 //! on the record button), the Calls codec and what a Radio call sends
 //! (`ratspeak_runtime::voice::lora`, `ratspeak_runtime::voice::settings`).
+//! And on phones, the loud speaker or the earpiece for calls, Radio calls
+//! and voice messages (`ratspeak_runtime::voice::route`).
 
 use std::sync::Arc;
 
@@ -13,7 +15,7 @@ use crate::commands::voice::{VoiceCallArgs, voice_call};
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::voice::settings;
+use crate::voice::{route, settings};
 
 /// Calls like `voice_call`, starting as Codec2 700C push-to-talk: the
 /// callee follows, and the call never adapts up to Opus.
@@ -55,4 +57,55 @@ pub async fn set_voice_setting(
     .await
     .map_err(|_| AppError::internal("Voice settings unavailable"))?
     .map_err(AppError::bad_request)
+}
+
+#[derive(Default, Deserialize)]
+pub struct VoiceAudioRouteArgs {
+    /// `call`, `radio` or `memo`, with `route`, to store a choice.
+    #[serde(default)]
+    pub kind: Option<String>,
+    /// `speaker` or `earpiece`.
+    #[serde(default)]
+    pub route: Option<String>,
+    /// For `memo` with `speaker`: past connected headphones, until a
+    /// message plays to its end.
+    #[serde(default)]
+    pub force_speaker: bool,
+}
+
+/// The speaker or the earpiece (phones only). With `kind` and `route` it
+/// stores the choice; it always answers with `{phone, routes: {call, radio,
+/// memo}, output, memo_forced_speaker}`, `output` being what plays now
+/// (`speaker`, `earpiece`, `headphones`, `bluetooth`, `other`, or null).
+/// A call switches with `voice_restart_speaker`, which stores its choice
+/// too; a voice message restarts where it was after this.
+#[tauri::command]
+pub async fn voice_audio_route(
+    state: State<'_, Arc<AppState>>,
+    args: Option<VoiceAudioRouteArgs>,
+) -> AppResult<Value> {
+    let args = args.unwrap_or_default();
+    let change = match (args.kind.as_deref(), args.route.as_deref()) {
+        (None, None) => None,
+        (Some(kind), Some(choice)) => Some((
+            route::AudioKind::parse(kind)
+                .ok_or_else(|| AppError::bad_request("Unknown sound kind"))?,
+            route::Route::parse(choice).ok_or_else(|| AppError::bad_request("Unknown speaker"))?,
+        )),
+        _ => {
+            return Err(AppError::bad_request(
+                "A speaker choice needs a kind and a route",
+            ));
+        }
+    };
+    let force_speaker = args.force_speaker;
+    db::spawn_db(state.db.clone(), move |pool| {
+        if let Some((kind, choice)) = change {
+            route::set(&pool, kind, choice, force_speaker)?;
+        }
+        Ok::<_, String>(route::status(&pool))
+    })
+    .await
+    .map_err(|_| AppError::internal("Speaker choice unavailable"))?
+    .map_err(|_| AppError::internal("Could not remember the speaker choice"))
 }
