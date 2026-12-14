@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::Value;
 use tauri::State;
 
 use crate::commands::voice::{VoiceCallArgs, voice_call};
