@@ -11,7 +11,7 @@ build and install it on every platform, and how it runs over LoRa.
 - Fork-only files: `docs/fork/`, `fork/`, `Makefile`, `AGENTS.md`,
   `CLAUDE.md`, `.claude/skills/`. Keep changes to upstream files focused so
   rebasing onto upstream stays easy.
-- The sibling repositories (`../rsLXMF`, `../rsLXST`, `../lrgp-rs`) are
+- The sibling repositories (`../rsLXMF`, `../lrgp-rs`) are
   upstream's, at the commits `release/dependency-set.json` pins (`make
   deps`). Do not change them for fork work without asking.
 - `../rsReticulum` is our fork (`fork` remote, github.com/trifonovtema/rsReticulum)
@@ -23,6 +23,9 @@ build and install it on every platform, and how it runs over LoRa.
   `.github/workflows/ci.yml` and `build-desktop.yml` together, in a commit
   of their own. Push `ratspeak-fork` to the fork first, then Ratspeak: the
   pin cannot be fetched before.
+- `../rsLXST` is our fork the same way (`fork` remote,
+  github.com/trifonovtema/rsLXST, branch `ratspeak-fork`: the call fixes
+  for slow radios), pinned by `RATSPEAK_RSLXST_REF`; same rules.
 - The main checkout (`../Ratspeak`) builds against the same
   `../rsReticulum`. Until `feature/sos` is merged into its branch, do not
   run `make deps` there: it moves `../rsReticulum` to upstream's `f6d0d69`

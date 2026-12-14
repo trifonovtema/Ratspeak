@@ -35,8 +35,8 @@ branch.
 - `feature/location-telemetry` is `main` plus the fork's commits.
 
 Ratspeak builds against sibling repositories that must sit next to it, at
-the commits `release/dependency-set.json` pins. rsLXMF, rsLXST and lrgp-rs
-are upstream's. rsReticulum is our fork, so a radio can report its board's
+the commits `release/dependency-set.json` pins. rsLXMF and lrgp-rs are
+upstream's. rsReticulum is our fork, so a radio can report its board's
 firmware (see [Board firmware version](#board-firmware-version)):
 
 | rsReticulum remote | Repository | Role |
@@ -49,6 +49,20 @@ pins a `ratspeak-fork` commit, so `make deps` fetches it from there. Its
 `integrationTag` stays upstream's `ratspeak-v1.1.1`: upstream's
 `qualify-release` and `verify-integration-tags` workflows, which check that
 tag, are not run for the fork.
+
+rsLXST is our fork the same way (`fork` = `github.com/trifonovtema/rsLXST`,
+branch `ratspeak-fork` on upstream's pinned `19ac89e`), for calls over slow
+radios: a caller starts its audio as soon as the callee's CONNECTING
+arrives, instead of waiting for the callee's ESTABLISHED, which LoRa
+delays or loses (the caller then sent and heard nothing, while Wi-Fi
+worked); a hang-up repeats its LINKCLOSE at +1 s and +2.5 s, so the peer
+hears it over a lossy radio; and a call ended from the other side says
+whether the peer hung up or the Link was lost. Its pin is rsLXST's
+`repository` and `commit` in `release/dependency-set.json` and
+`RATSPEAK_RSLXST_REF` in both workflows; it is kept up with upstream like
+rsReticulum's (see [Keeping up with upstream](#keeping-up-with-upstream)).
+Its API only adds to upstream's, so a checkout pinned to upstream's rsLXST
+(the main checkout) still builds against `../rsLXST` on `ratspeak-fork`.
 
 A clone `make deps` makes has the fork as `origin` and no branch checked
 out. To work on it, set the remotes up as in the table and create the
@@ -67,7 +81,10 @@ against the same `../rsReticulum`. Until `feature/sos` is merged there, do
 not run `make deps` in it: it moves `../rsReticulum` back to upstream's
 `f6d0d69`, and app builds there and here silently lose the board firmware
 line (this checkout's runtime tests stop compiling). If it happened, run
-`make deps` here or `git -C ../rsReticulum switch ratspeak-fork`.
+`make deps` here or `git -C ../rsReticulum switch ratspeak-fork`. The same
+goes for `../rsLXST` (upstream's `19ac89e`) until `feature/voice` is merged
+there: builds silently lose the radio call fixes;
+`git -C ../rsLXST switch ratspeak-fork` brings them back.
 
 The firmware fork for the
 boards (`RNode_Firmware_URNS`, guide in its `ratspeak/README.md`) lives
@@ -505,7 +522,7 @@ add --toolchain 1.85.0 thumbv7em-none-eabihf`, plus `aarch64-apple-ios-sim`
 for 1.90), Android clippy and build checks, and the Linux and Windows
 tests. GitHub runs none of CI for this fork: the workflows start only on
 `main` and `release/*`, and they check out the sibling repositories from the
-fork owner's account, which has only rsReticulum. Run `make msrv` before
+fork owner's account, which has only rsReticulum and rsLXST. Run `make msrv` before
 offering a change upstream.
 
 ## Keeping up with upstream
@@ -525,7 +542,9 @@ moves its own pin: rsReticulum's `repository` and `commit` in
 `.github/workflows/ci.yml` and `build-desktop.yml`. In a conflict there,
 take upstream's side for the other repositories and keep ours for
 rsReticulum; if upstream moved rsReticulum, note its new commit and rebase
-`ratspeak-fork` onto it:
+`ratspeak-fork` onto it (rsLXST's pin, `RATSPEAK_RSLXST_REF`, works the
+same way, with `cargo test --workspace` and the same clippy in
+`../rsLXST`):
 
 ```bash
 cd ../rsReticulum      # remotes and branch set up as in "Repositories and branches"

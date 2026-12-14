@@ -229,7 +229,8 @@ export function validateDependencySet(set) {
     // Fork: rsReticulum is our fork's ratspeak-fork branch (docs/fork/README.md).
     ["rsreticulum", ["rsReticulum", "https://github.com/trifonovtema/rsReticulum.git", "../rsReticulum"]],
     ["rslxmf", ["rsLXMF", "https://github.com/ratspeak/rsLXMF.git", "../rsLXMF"]],
-    ["rslxst", ["rsLXST", "https://github.com/ratspeak/rsLXST.git", "../rsLXST"]],
+    // Fork: rsLXST is our fork's ratspeak-fork branch (docs/fork/README.md).
+    ["rslxst", ["rsLXST", "https://github.com/trifonovtema/rsLXST.git", "../rsLXST"]],
     ["lrgp", ["lrgp-rs", "https://github.com/ratspeak/lrgp-rs.git", "../lrgp-rs"]],
   ]);
   const expectedIds = [...expectedComponents.keys()];
