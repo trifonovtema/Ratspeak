@@ -56,7 +56,9 @@ radios: a caller starts its audio as soon as the callee's CONNECTING
 arrives, instead of waiting for the callee's ESTABLISHED, which LoRa
 delays or loses (the caller then sent and heard nothing, while Wi-Fi
 worked); a hang-up repeats its LINKCLOSE at +1 s and +2.5 s, so the peer
-hears it over a lossy radio; and a call ended from the other side says
+hears it over a lossy radio, on a direct link and through relays alike
+(each copy is encrypted afresh, so a relay that forwarded one does not drop
+the next as a duplicate); and a call ended from the other side says
 whether the peer hung up or the Link was lost. Its pin is rsLXST's
 `repository` and `commit` in `release/dependency-set.json` and
 `RATSPEAK_RSLXST_REF` in both workflows; it is kept up with upstream like

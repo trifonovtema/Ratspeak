@@ -1096,9 +1096,10 @@ async fn drive_voice_events(
             TelephonyServiceEvent::CallTerminated { link_id, reason } => {
                 // This fork: a call ended from the other side says whether the
                 // peer hung up or the Link was lost (rsLXST ratspeak-fork).
-                let closed_by = link_closes
-                    .take(link_id)
-                    .map(|by_peer| if by_peer { "peer" } else { "link_lost" });
+                let closed_by = link_closes.take(link_id).map(|close| match close {
+                    lxst_telephony::CallLinkClose::PeerClosed => "peer",
+                    lxst_telephony::CallLinkClose::LinkLost => "link_lost",
+                });
                 if suppressed_call_links.remove(&link_id) {
                     continue;
                 }
