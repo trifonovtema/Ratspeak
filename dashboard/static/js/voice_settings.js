@@ -20,7 +20,6 @@
             desc: 'Codecs for voice messages, calls and radio calls.',
             memo: 'Voice messages', call: 'Calls', radio: 'Radio calls', radio_packet_ms: 'Sound per radio packet',
             callNote: 'For calls you start: the other side follows.',
-            packetNote: 'Let go of the button a moment after the last word: an unfinished packet is not sent.',
             failed: 'Could not change the voice setting',
             choices: {
                 memo: {
@@ -55,7 +54,6 @@
             desc: 'Кодеки для голосовых сообщений, звонков и радиозвонков.',
             memo: 'Голосовые сообщения', call: 'Звонки', radio: 'Радиозвонки', radio_packet_ms: 'Звук в одном радиопакете',
             callNote: 'Для звонков, которые начинаете вы: собеседник подстраивается.',
-            packetNote: 'Отпускайте кнопку чуть позже последнего слова: недозаполненный пакет не отправляется.',
             failed: 'Не удалось изменить настройку голоса',
             choices: {
                 memo: {
@@ -178,7 +176,6 @@
             row.value.textContent = current ? current.name : '';
             var notes = [current ? current.hint : ''];
             if (name === 'call') notes.push(text('callNote'));
-            if (name === 'radio_packet_ms') notes.push(text('packetNote'));
             row.desc.textContent = notes.filter(Boolean).join(' ');
         });
     }

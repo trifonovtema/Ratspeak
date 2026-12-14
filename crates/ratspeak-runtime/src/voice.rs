@@ -349,7 +349,46 @@ pub fn set_talk(
     if !exact {
         return Err("No matching established voice call".into());
     }
+    if !pressed {
+        send_speech_tail(ptt::gate(link_id)); // This fork: the end of the speech goes too.
+    }
     ptt::update(link_id, serial, pressed)
+}
+
+/// This fork: the microphone of a push-to-talk (Codec2) call, so a release
+/// can send what it holds of an unfinished packet.
+struct CaptureTail {
+    builder: Arc<Mutex<InputFrameBuilder>>,
+    frames: mpsc::Sender<RawAudioFrame>,
+    /// Samples per native Codec2 frame (40 ms, or 20 ms for 2400 and 3200).
+    native_frames: usize,
+}
+
+static CAPTURE_TAIL: Mutex<Option<CaptureTail>> = Mutex::new(None);
+
+/// This fork: on a release, the speech captured since the last full packet
+/// goes to LXST as a shorter last packet of whole native frames (the last
+/// one padded with silence) before the gate closes; rsLXST sends what was
+/// queued before a release (`AudioTransmitGate::released`). Only while the
+/// press may still send: an expired press has nothing more to say.
+fn send_speech_tail(gate: Option<Arc<lxst_telephony::AudioTransmitGate>>) {
+    if gate.is_none_or(|gate| !gate.allows()) {
+        return;
+    }
+    let Ok(slot) = CAPTURE_TAIL.lock() else {
+        return;
+    };
+    let Some(tail) = slot.as_ref() else {
+        return;
+    };
+    let frame = tail
+        .builder
+        .lock()
+        .ok()
+        .and_then(|mut builder| builder.take_tail(tail.native_frames));
+    if let Some(frame) = frame {
+        let _ = tail.frames.try_send(frame);
+    }
 }
 
 pub fn set_microphone_muted(state: &AppState, muted: bool) -> VoiceResult<Value> {
@@ -2351,13 +2390,25 @@ async fn start_microphone_side(
     // This fork: a Radio call may send another Codec2 mode or longer packets
     // (Settings › Voice); LXST is told before the stream starts.
     let (transmit, target_frames) = lora::transmit(profile);
-    let (input_stream, capture_rx) = match open_microphone_capture(host, profile, target_frames) {
-        Ok(capture) => capture,
-        Err(error) => {
-            let _ = call_audio_session.demote_capture();
-            return Err(error);
-        }
-    };
+    let (input_stream, capture_rx, tail) =
+        match open_microphone_capture(host, profile, target_frames) {
+            Ok(capture) => capture,
+            Err(error) => {
+                let _ = call_audio_session.demote_capture();
+                return Err(error);
+            }
+        };
+    // This fork: a push-to-talk call's release sends its unfinished packet.
+    if let Ok(mut slot) = CAPTURE_TAIL.lock() {
+        *slot = transmit
+            .or_else(|| lxst_telephony::Codec2Transmit::for_profile(profile))
+            .filter(|_| ptt::constrained(profile))
+            .map(|codec2| CaptureTail {
+                builder: tail.0,
+                frames: tail.1,
+                native_frames: codec2.native_sample_frames(),
+            });
+    }
     if let Err(e) = control_tx
         .send(TelephonyControl::SetCodec2Transmit { profile, transmit })
         .await
@@ -2430,7 +2481,7 @@ fn start_microphone_capture_frames(
         }
         let host = cpal::default_host();
         match open_microphone_capture(&host, profile, target_frames) {
-            Ok((stream, capture_rx)) => {
+            Ok((stream, capture_rx, _)) => {
                 return Ok((platform_audio_session, stream, capture_rx));
             }
             Err(error) => last_error = error,
@@ -2442,11 +2493,19 @@ fn start_microphone_capture_frames(
     ))
 }
 
+/// The microphone's stream, its frames, and (this fork) its frame builder
+/// and frame sender, for the end of a push-to-talk press.
+type MicrophoneCapture = (
+    cpal::Stream,
+    mpsc::Receiver<RawAudioFrame>,
+    (Arc<Mutex<InputFrameBuilder>>, mpsc::Sender<RawAudioFrame>),
+);
+
 fn open_microphone_capture(
     host: &cpal::Host,
     profile: Profile,
     target_frames: usize,
-) -> VoiceResult<(cpal::Stream, mpsc::Receiver<RawAudioFrame>)> {
+) -> VoiceResult<MicrophoneCapture> {
     let mut last_error = "No default microphone is available".to_string();
     if let Some(device) = host.default_input_device() {
         match open_microphone_device(&device, profile, target_frames) {
@@ -2478,7 +2537,7 @@ fn open_microphone_device(
     input_device: &cpal::Device,
     profile: Profile,
     target_frames: usize,
-) -> VoiceResult<(cpal::Stream, mpsc::Receiver<RawAudioFrame>)> {
+) -> VoiceResult<MicrophoneCapture> {
     let target_channels = usize::from(profile.channels());
     let target_sample_rate = profile.sample_rate_hz();
     let input_configs = select_input_configs(input_device, target_sample_rate)?;
@@ -2508,7 +2567,7 @@ fn open_microphone_config(
     target_channels: usize,
     target_sample_rate: u32,
     target_frames: usize,
-) -> VoiceResult<(cpal::Stream, mpsc::Receiver<RawAudioFrame>)> {
+) -> VoiceResult<MicrophoneCapture> {
     let (capture_tx, capture_rx) = mpsc::channel::<RawAudioFrame>(AUDIO_FRAME_CHANNEL_DEPTH);
     let input_builder = Arc::new(Mutex::new(InputFrameBuilder::new(
         usize::from(input_config.channels()),
@@ -2517,11 +2576,12 @@ fn open_microphone_config(
         target_sample_rate,
         target_frames,
     )));
+    let tail = (Arc::clone(&input_builder), capture_tx.clone());
     let input_stream = build_input_stream(input_device, input_config, input_builder, capture_tx)?;
     input_stream
         .play()
         .map_err(|e| format!("Failed to start microphone stream: {e}"))?;
-    Ok((input_stream, capture_rx))
+    Ok((input_stream, capture_rx, tail))
 }
 
 async fn start_speaker_side(
@@ -2783,6 +2843,27 @@ impl InputFrameBuilder {
         }
 
         frames
+    }
+
+    /// This fork: what is left of an unfinished frame, as whole native
+    /// frames of `native_frames` samples, the last one padded with silence;
+    /// `None` when nothing is left. The end of a push-to-talk press.
+    fn take_tail(&mut self, native_frames: usize) -> Option<RawAudioFrame> {
+        let unit = native_frames.max(1) * self.target_channels;
+        let held = self.pending_frame.len();
+        if held == 0 {
+            return None;
+        }
+        let mut samples = std::mem::take(&mut self.pending_frame);
+        self.processor.process(&mut samples);
+        apply_fade_in(
+            &mut samples,
+            &mut self.fade_samples_remaining,
+            self.fade_samples_total,
+        );
+        samples.resize(held.div_ceil(unit) * unit, 0.0);
+        samples.truncate(self.target_samples_per_frame.max(unit));
+        RawAudioFrame::new(self.target_channels as u8, samples).ok()
     }
 
     fn clear_pending_audio(&mut self) {
@@ -5052,6 +5133,62 @@ mod tests {
             rms > 0.004,
             "sentence tail was gated too aggressively: {rms}"
         );
+    }
+
+    /// This fork: a release sends what is left of the packet.
+    #[test]
+    fn a_release_takes_the_unfinished_packet_as_whole_native_frames() {
+        // A Radio call: 400 ms packets of 40 ms 700C frames at 8 kHz.
+        let mut builder = InputFrameBuilder::new(1, 8_000, 1, 8_000, 3_200);
+        assert!(builder.take_tail(320).is_none(), "nothing held");
+        let frames = builder.push_interleaved(&sine_samples(0.3, 3_200 + 1_000 + 1, 40.0));
+        assert_eq!(frames.len(), 1, "one full packet");
+        let tail = builder.take_tail(320).expect("the rest of the speech");
+        assert_eq!(
+            tail.sample_frames(),
+            1_280,
+            "1000 samples in four native frames"
+        );
+        assert!(tail.samples[..900].iter().any(|v| v.abs() > 0.01));
+        assert!(
+            tail.samples[1_000..].iter().all(|v| *v == 0.0),
+            "padded with silence"
+        );
+        assert!(builder.pending_frame.is_empty());
+        assert!(builder.take_tail(320).is_none(), "taken once");
+        // 3200's native frames are 20 ms.
+        builder.push_interleaved(&vec![0.3; 200]);
+        assert_eq!(builder.take_tail(160).unwrap().sample_frames(), 320);
+    }
+
+    /// This fork: a release sends the tail before the gate closes, and only
+    /// for a press that may still send.
+    #[test]
+    fn a_release_sends_the_speech_tail_of_a_live_press_only() {
+        let gate = Arc::new(lxst_telephony::AudioTransmitGate::new());
+        let builder = Arc::new(Mutex::new(InputFrameBuilder::new(
+            1, 8_000, 1, 8_000, 3_200,
+        )));
+        let (frames, mut sent) = mpsc::channel(4);
+        *CAPTURE_TAIL.lock().unwrap() = Some(CaptureTail {
+            builder: Arc::clone(&builder),
+            frames,
+            native_frames: 320,
+        });
+        builder.lock().unwrap().push_interleaved(&vec![0.3; 700]);
+        send_speech_tail(Some(gate.clone()));
+        assert!(sent.try_recv().is_err(), "not pressed: nothing to send");
+        assert!(gate.update(1, true));
+        send_speech_tail(Some(gate.clone()));
+        assert_eq!(sent.try_recv().unwrap().sample_frames(), 960);
+        assert!(gate.update(2, false));
+        builder.lock().unwrap().push_interleaved(&vec![0.3; 700]);
+        send_speech_tail(Some(gate.clone()));
+        assert!(sent.try_recv().is_err(), "released: nothing more");
+        assert!(gate.update(3, true));
+        send_speech_tail(None);
+        assert!(sent.try_recv().is_err(), "not a push-to-talk call");
+        *CAPTURE_TAIL.lock().unwrap() = None;
     }
 
     #[test]

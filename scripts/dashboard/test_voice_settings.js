@@ -136,7 +136,7 @@ function row(ctx, i) {
     assert.strictEqual(row(en, 0).desc, 'Clearer, about 10 KB a minute.', 'what the chosen one is for');
     assert(/push-to-talk/.test(row(en, 1).desc) && /other side follows/.test(row(en, 1).desc));
     assert(/Tema Ratspeak only/.test(row(en, 2).desc));
-    assert(/0\.4 s more delay/.test(row(en, 3).desc) && /unfinished packet/.test(row(en, 3).desc));
+    assert.strictEqual(row(en, 3).desc, 'Fewer packets on air, about 0.4 s more delay.');
     assert.strictEqual(en.invoked.filter(function(c) { return /^voice_settings/.test(c); }).length, 1, 'read once for both');
 
     // The record button shows the stored choice too.

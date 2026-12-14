@@ -62,7 +62,9 @@ the next as a duplicate); a call ended from the other side says
 whether the peer hung up or the Link was lost; and Codec2 1200, 1300, 1400
 and 2400 encode and decode, a call plays every Codec2 mode it receives, and
 a Codec2 call can send another mode or longer packets
-(`SetCodec2Transmit`, for [Settings › Voice](#settings--voice)). Its pin is rsLXST's
+(`SetCodec2Transmit`, for [Settings › Voice](#settings--voice)), and a
+push-to-talk release still sends the speech queued before it, with a
+shorter last packet. Its pin is rsLXST's
 `repository` and `commit` in `release/dependency-set.json` and
 `RATSPEAK_RSLXST_REF` in both workflows; it is kept up with upstream like
 rsReticulum's (see [Keeping up with upstream](#keeping-up-with-upstream)).
@@ -524,9 +526,15 @@ Who plays what:
   line says "Tema Ratspeak only".
 - Settings › Voice reads the Radio call settings when the call's audio
   starts; a change takes effect on the next call.
-- Push-to-talk sends whole packets only: what is still in an unfinished
-  packet when the button is let go is not sent (up to 0.4, 0.8 or 1.2 s).
-  The Settings line says to let go a moment after the last word.
+- Letting go of the button sends the end of the speech: what is left of
+  an unfinished packet goes as a shorter last packet of whole native
+  frames (the last one padded with silence), in every Codec2 call and at
+  every packet length, 400 ms included (`send_speech_tail` in `voice.rs`,
+  and rsLXST's `AudioTransmitGate::released`). Before, up to a packet of
+  speech was lost. Every receiver plays a short packet: rsLXST (tema.3 and
+  upstream included) and Python LXST decode each whole native frame, one
+  is enough. A press that ran out (10 s, or a lapsed lease) sends nothing
+  more.
 
 Not offered, because the stack cannot carry them: Codec2 450 (the Codec2
 port in rsLXST has no 450, C codec2 1.1 and later dropped it, and no LXMF
