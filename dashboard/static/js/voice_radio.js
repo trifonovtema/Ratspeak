@@ -16,6 +16,11 @@
 // An established Codec2 call shows a diagnostics line in its strip,
 // refreshed every 1.5 s by `radio_stats` updates (voice/lora/stats.rs).
 //
+// Any established call (Radio or not) that ends from the other side says so:
+// "Peer hung up" when the peer's hang-up arrived, "Connection lost" when
+// Reticulum closed the Link itself (`closed_by` of a `terminated` update,
+// voice.rs).
+//
 // lxmf.js calls RS.voiceRadio at lines marked "This fork": noteUpdate() with
 // every voice_call_update, decorate() for each call strip, decorateIncoming()
 // for the incoming-call sheet, syncCallButton() for the chat header's Call,
@@ -313,6 +318,14 @@
         if (!data || typeof data !== 'object') return;
         if (data.type === 'speaker_frames') _noteReceived(data);
         if (data.type === 'radio_stats') _stats = data;
+        if (data.type === 'terminated' && typeof showToast === 'function') {
+            // Only a call that was up: a dial or a ring that ends has its own cues.
+            var ended = _active();
+            if (ended && ended.link_id === data.link_id && ended.status === 'established') {
+                if (data.closed_by === 'peer') showToast('Peer hung up', 'toast-info', 2500);
+                else if (data.closed_by === 'link_lost') showToast('Connection lost', 'toast-warning', 3500);
+            }
+        }
         if (data.type === 'terminated' || data.type === 'outgoing_failed') {
             _stats = null;
             _radioDial = null;

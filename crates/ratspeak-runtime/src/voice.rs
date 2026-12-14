@@ -205,6 +205,7 @@ async fn start_voice_service_with_presence_update(
     let control_tx = parts.control_tx;
     let event_rx = parts.event_rx;
     let service = parts.service;
+    let link_closes = service.call_link_closes(); // This fork: who ended a call.
     let (audio_control_tx, audio_control_rx) = mpsc::channel::<VoiceAudioControl>(8);
 
     let service_task = tokio::spawn(async move {
@@ -222,6 +223,7 @@ async fn start_voice_service_with_presence_update(
             event_control_tx,
             event_rx,
             audio_control_rx,
+            link_closes,
         ));
     });
 
@@ -894,6 +896,7 @@ async fn drive_voice_events(
     control_tx: mpsc::Sender<TelephonyControl>,
     mut event_rx: mpsc::Receiver<TelephonyServiceEvent>,
     mut audio_control_rx: mpsc::Receiver<VoiceAudioControl>,
+    link_closes: lxst_telephony::CallLinkCloses, // This fork
 ) {
     let mut audio_session: Option<VoiceAudioSession> = None;
     let mut audio_failure: Option<VoiceAudioFailure> = None;
@@ -1091,6 +1094,11 @@ async fn drive_voice_events(
                 );
             }
             TelephonyServiceEvent::CallTerminated { link_id, reason } => {
+                // This fork: a call ended from the other side says whether the
+                // peer hung up or the Link was lost (rsLXST ratspeak-fork).
+                let closed_by = link_closes
+                    .take(link_id)
+                    .map(|by_peer| if by_peer { "peer" } else { "link_lost" });
                 if suppressed_call_links.remove(&link_id) {
                     continue;
                 }
@@ -1109,8 +1117,16 @@ async fn drive_voice_events(
                         "type": "terminated",
                         "link_id": hex::encode(link_id),
                         "reason": reason.map(status_key),
+                        "closed_by": closed_by, // This fork
                     }),
                 );
+                if let Some(closed_by) = closed_by {
+                    tracing::info!(
+                        link_id = %crate::short_id(&hex::encode(link_id)),
+                        closed_by,
+                        "LXST call Link closed from the other side"
+                    ); // This fork
+                }
                 let transition = lxst_call_termination_transition(link_id, reason);
                 record_lxst_activity(&state, activity_origin, transition);
             }

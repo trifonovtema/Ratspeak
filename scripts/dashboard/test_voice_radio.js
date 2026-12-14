@@ -58,6 +58,7 @@ var talk = [];
 var haptics = [];
 var timers = [];
 var windowListeners = {};
+var toasts = [];
 var body = element('body');
 var context = {
     Date: Date,
@@ -66,6 +67,7 @@ var context = {
     setInterval: function(fn, ms) { timers.push({ fn: fn, ms: ms, repeat: true }); return timers.length; },
     clearInterval: function() {},
     haptic: function(name) { haptics.push(name); },
+    showToast: function(message, tone) { toasts.push([message, tone]); },
     renderVoiceUi: function() {},
     lxstVoiceState: { active: null, lastDialHash: null },
     _voiceTalkHeld: null,
@@ -280,6 +282,23 @@ function strip() {
     var dialStrip = strip();
     radio.decorate(dialStrip.surface, null, { role: 'outgoing', status: 'calling', requested_hash: 'ef'.repeat(16) });
     assert.strictEqual(dialStrip.meta.querySelector('.lxst-radio-codec').textContent, '', 'no stale "Radio call"');
+
+    // A call ended from the other side says who ended it.
+    toasts.length = 0;
+    function endCall(id, status, update) {
+        context.lxstVoiceState.active = { link_id: id, status: status, profile: 'quality_high' };
+        update.type = 'terminated';
+        update.link_id = id;
+        radio.noteUpdate(update);
+        context.lxstVoiceState.active = null;
+    }
+    endCall('21'.repeat(16), 'established', { closed_by: 'peer' });
+    endCall('22'.repeat(16), 'established', { closed_by: 'link_lost' });
+    endCall('23'.repeat(16), 'established', { closed_by: null });
+    endCall('24'.repeat(16), 'established', { reason: 'rejected' });
+    endCall('25'.repeat(16), 'calling', { closed_by: 'link_lost' });
+    assert.deepStrictEqual(toasts, [['Peer hung up', 'toast-info'], ['Connection lost', 'toast-warning']],
+        'a local hang-up, a rejection or a failed dial says nothing more');
 
     console.log('Voice radio tests passed');
 })().catch(function(error) {
