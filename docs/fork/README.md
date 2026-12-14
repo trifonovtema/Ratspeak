@@ -137,7 +137,7 @@ ratspeak/
 | Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
 | About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
 | Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; a call ended from the other side says "Peer hung up" or "Connection lost" (needs our rsLXST fork, which also fixes a radio caller that sent and heard nothing); Codec2 calls buffer a second of speech or more; Settings › Voice picks the codec of voice messages (Opus by default, Auto, or Codec2 700C to 3200, also from a long press on the microphone), of Calls (Opus, Codec2 3200 or 1600) and of Radio calls (Codec2 700C, 1200 or 1300, 400 ms to 1.2 s a packet); a Call to someone reached over a LoRa radio offers a Radio call instead, and one that arrives over a radio is declined (needs our rsLXST fork); see [Voice over LoRa](#voice-over-lora) and [Settings › Voice](#settings--voice) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-runtime/src/voice/guard.rs`, `crates/ratspeak-runtime/src/voice/settings.rs`, `crates/ratspeak-runtime/src/voice_memo/compact.rs`, `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js`, `dashboard/static/js/voice_settings.js` |
-| Speaker or earpiece | on a phone, a button during a Call, a Radio call and a playing voice message puts the sound on the loud speaker or the earpiece; a Call starts at the ear, a Radio call and a voice message out loud, or as last chosen for each; headphones and Bluetooth take the sound, and the button can still force the speaker; see [Speaker or earpiece](#speaker-or-earpiece) | `crates/ratspeak-runtime/src/voice/route.rs`, `crates/ratspeak-runtime/src/platform_ios.rs`, `RatspeakAudioRoute.kt`, `dashboard/static/js/voice_route.js` |
+| Speaker or earpiece | on a phone, a button during a Call, a Radio call and a playing voice message puts the sound on the loud speaker or the earpiece; a Call starts at the ear, a Radio call and a voice message out loud, or as last chosen for each; headphones and Bluetooth take the sound, and the button can still force the speaker; calls and voice messages play louder, levelled and limited ([Loudness](#loudness)); answering or starting a call opens its chat ([A call runs in its chat](#a-call-runs-in-its-chat)); see [Speaker or earpiece](#speaker-or-earpiece) | `crates/ratspeak-runtime/src/voice/route.rs`, `crates/ratspeak-runtime/src/platform_ios.rs`, `RatspeakAudioRoute.kt`, `dashboard/static/js/voice_route.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -650,8 +650,10 @@ also stores the choice for the call's kind.
   The choice stored is still "speaker".
 - **iOS.** A call uses `AVAudioSessionCategoryPlayAndRecord` with
   `VoiceChat`, `AllowBluetooth`, and `DefaultToSpeaker` on the speaker; a
-  switch changes the session in place, without restarting the call's
-  audio. A voice message on the earpiece (or forced to the speaker) plays
+  Radio call uses the default mode instead of `VoiceChat`: it is
+  push-to-talk, so nothing plays while its microphone sends, and
+  `VoiceChat` plays the loud speaker quieter. A switch changes the
+  session in place, without restarting the call's audio. A voice message on the earpiece (or forced to the speaker) plays
   in `PlayAndRecord` with the default mode and `AllowBluetoothA2DP`; the
   microphone is never started for it, and the session found before it
   (category, mode, options) is put back when it stops. A voice message on
@@ -666,6 +668,32 @@ also stores the choice for the call's kind.
   `AudioDeviceCallback` follows headsets coming and going.
 - A switch during a voice message restarts it where it was, on the new
   route (a short gap). Calls keep the proximity sensor as before.
+
+#### Loudness
+
+Every platform levels what it plays from a Call, a Radio call and (on a
+phone) a voice message (`VoiceOutputLevel` in `voice.rs`): loud syllables
+are lifted to -6 dBFS RMS, by 0 to +20 dB, the gain holding through
+pauses so noise is not pumped up, and a limiter keeps every peak at
+-1 dBFS. Speech then plays at about -12 dBFS RMS. Before, every stream
+played through a fixed +5.3 dB curve. The sender's AGC and noise gate step
+every 60 ms whatever the frame; they stepped once per frame, so a Radio
+call's 400 ms packets lifted a quiet microphone 7 times slower and a
+press ended before it did. Measured on test speech through Codec2 700C
+(`a_radio_call_plays_clearly_louder_without_clipping`): from a quiet
+microphone (-30 dBFS) +12 dB louder than before (1600: +13.5 dB), at the
+sender's AGC level (-17 dBFS) +2.5 dB, with no peak over -1 dBFS.
+
+#### A call runs in its chat
+
+Answering a call (the incoming-call sheet, the call strip, a person's
+sheet) or starting one away from its chat (a person's sheet in Peers or
+Contacts, the "Reached over radio" dialog) opens the conversation with
+that person, so the call strip and its controls, Hold to talk in a Radio
+call, are on screen. Nothing moves when that chat is already showing; a
+caller whose LXMF address is not known has no chat to open and is
+answered where the app is. On a phone, a chat opened from another chat
+replaces it rather than stacking on it, so one Back leaves it.
 
 Hardware test plan (two boards, Mac and iPhone, each on its own board):
 
