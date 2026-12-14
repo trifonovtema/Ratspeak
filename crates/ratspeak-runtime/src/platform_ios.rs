@@ -48,8 +48,10 @@ impl VoiceAudioSessionGuard {
 
     /// This fork: a call starts on the loud speaker or at the ear
     /// (`voice/route.rs`). Headphones and Bluetooth headsets still take it.
-    pub fn activate_call(speaker: bool) -> Result<Self, String> {
-        configure_voice_audio_session(call_category_options(speaker))?;
+    /// A Radio call (`radio`) plays without voice-chat processing
+    /// (`call_mode`).
+    pub fn activate_call(speaker: bool, radio: bool) -> Result<Self, String> {
+        configure_voice_audio_session_mode(call_category_options(speaker), call_mode(radio))?;
         let _ = override_output_port(false);
         Ok(Self)
     }
@@ -76,17 +78,30 @@ fn call_category_options(speaker: bool) -> usize {
         }
 }
 
+/// This fork: the mode of a call's session. A full-duplex call keeps
+/// `VoiceChat`, for the microphone open while the peer plays. A Radio call
+/// is push-to-talk: nobody plays while this side talks, so it needs no
+/// voice-chat processing, and `VoiceChat` plays the loud speaker
+/// noticeably quieter than `Default` does (and on its own call volume).
+fn call_mode(radio: bool) -> &'static std::ffi::CStr {
+    if radio {
+        c"AVAudioSessionModeDefault"
+    } else {
+        c"AVAudioSessionModeVoiceChat"
+    }
+}
+
 /// This fork: the user switched the call. The speaker is forced even past
 /// headphones (iOS clears that when the route changes, e.g. a headset is
 /// connected: `DefaultToSpeaker` keeps the speaker otherwise); the earpiece
 /// gives way to headphones as iOS does by itself.
-pub fn set_call_speaker(speaker: bool) -> Result<(), String> {
+pub fn set_call_speaker(speaker: bool, radio: bool) -> Result<(), String> {
     use objc2::msg_send;
     use objc2::runtime::{AnyObject, Bool};
 
     let session = shared_session()?;
     let category = ns_string(c"AVAudioSessionCategoryPlayAndRecord")?;
-    let mode = ns_string(c"AVAudioSessionModeVoiceChat")?;
+    let mode = ns_string(call_mode(radio))?;
     let mut error: *mut AnyObject = std::ptr::null_mut();
     // SAFETY: documented AVAudioSession setter on the shared session with
     // valid NSString constants' values and an NSError out-pointer.
@@ -313,6 +328,13 @@ fn microphone_session_failure(
 }
 
 fn configure_voice_audio_session(options: usize) -> Result<(), String> {
+    configure_voice_audio_session_mode(options, c"AVAudioSessionModeVoiceChat")
+}
+
+fn configure_voice_audio_session_mode(
+    options: usize,
+    mode_name: &std::ffi::CStr,
+) -> Result<(), String> {
     use objc2::msg_send;
     use objc2::runtime::{AnyClass, AnyObject, Bool};
 
@@ -337,10 +359,8 @@ fn configure_voice_audio_session(options: usize) -> Result<(), String> {
             string_class,
             stringWithUTF8String: c"AVAudioSessionCategoryPlayAndRecord".as_ptr()
         ];
-        let mode: *mut AnyObject = msg_send![
-            string_class,
-            stringWithUTF8String: c"AVAudioSessionModeVoiceChat".as_ptr()
-        ];
+        let mode: *mut AnyObject =
+            msg_send![string_class, stringWithUTF8String: mode_name.as_ptr()];
         if category.is_null() || mode.is_null() {
             return Err("AVAudioSession voice configuration is unavailable".to_string());
         }

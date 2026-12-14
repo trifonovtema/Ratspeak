@@ -28,6 +28,7 @@ const context = {
     _voicePrimeNativeCallRoute: () => {},
     _voiceReleaseNativeCallRoutePrime: () => {},
     _voiceNotify: () => {},
+    _voiceOpenCallConversation: () => {},
     renderVoiceUi: () => {},
     RS: {
         invoke: (name, payload) => {
