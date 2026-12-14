@@ -848,11 +848,13 @@
                 '<button type="button" class="ui-row map-row-select" data-hash="' + esc(row.dest_hash) + '">' +
                 '<span class="map-row-dot" aria-hidden="true"></span>' +
                 '<span class="ui-row-main"><span class="ui-row-title">' + esc(name) + (sos ? ' <span class="map-sos-tag">SOS</span>' : '') + '</span>' +
-                '<span class="ui-row-sub">' + esc((sos ? 'SOS for ' + RS.sos.since(sos.started_at) + ' · ' : '') + (where ? where + ' · ' : '') + 'updated ' + RS.kit.time.sentence(row.fixed_at)) + '</span>' +
-                '<span class="ui-row-sub map-row-coords">' + esc(coordsText(row)) + '</span></span>' +
+                '<span class="ui-row-sub">' + esc((sos ? 'SOS for ' + RS.sos.since(sos.started_at) + ' · ' : '') + (where ? where + ' · ' : '') + 'updated ' + RS.kit.time.sentence(row.fixed_at)) + '</span></span>' +
                 '</button>' +
-                '<button type="button" class="ui-icon-btn ui-icon-btn--sm" data-copy-coords="' + esc(coordsText(row)) + '" aria-label="' + esc('Copy ' + name + '\'s coordinates') + '" title="Copy coordinates">' + RS.kit.icon('copy') + '</button>' +
                 (shared ? '<button type="button" class="ui-icon-btn ui-icon-btn--sm" data-forget="' + esc(row.dest_hash) + '" aria-label="' + esc('Hide ' + name + ' until they share again') + '" title="Hide until they share again">' + RS.kit.icon('x') + '</button>' : '') +
+                // Its own line under the row's text, outside the row's button
+                // so the copy button can sit right after the numbers.
+                '<div class="map-row-coords-line"><span class="map-row-coords">' + esc(coordsText(row)) + '</span>' +
+                '<button type="button" class="ui-icon-btn ui-icon-btn--sm" data-copy-coords="' + esc(coordsText(row)) + '" aria-label="' + esc('Copy ' + name + '\'s coordinates') + '" title="Copy coordinates">' + RS.kit.icon('copy') + '</button></div>' +
                 '</div>';
         }).join('') : '<p class="map-list-note">No one shares their location with you yet.</p>';
         shares.innerHTML = _shares.length ? _shares.map(function(share) {

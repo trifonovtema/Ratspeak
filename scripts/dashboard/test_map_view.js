@@ -210,8 +210,8 @@ assert(carolRow > bobRow, 'the SOS comes first');
 assert(!people.innerHTML.includes('data-forget="' + alarm.dest_hash + '"'), 'an alarm point is not hidden like a share');
 assert(people.innerHTML.includes('data-forget="' + carol.dest_hash + '"'));
 // Under each person their coordinates, with a button that copies them.
-assert(people.innerHTML.includes('<span class="ui-row-sub map-row-coords">48.10000, 11.60000</span>'));
-assert(people.innerHTML.includes('data-copy-coords="48.10000, 11.60000"'));
+assert(people.innerHTML.includes('<div class="map-row-coords-line"><span class="map-row-coords">48.10000, 11.60000</span><button type="button" class="ui-icon-btn ui-icon-btn--sm" data-copy-coords="48.10000, 11.60000"'),
+    'the copy button sits right after the numbers, on their line');
 assert(people.innerHTML.includes('aria-label="Copy Carol&#39;s coordinates"') || people.innerHTML.includes("aria-label=\"Copy Carol's coordinates\""));
 assert(people.innerHTML.includes('data-copy-coords="52.50000, 13.40000"'), 'the alarm point too');
 // The alarm alone still fills the list.

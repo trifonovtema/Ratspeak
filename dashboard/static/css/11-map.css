@@ -7,10 +7,14 @@ html:not([data-map="on"]) [data-view="map"], html:not([data-map="on"]) #view-map
 .map-pane [hidden] { display: none; }
 .map-empty { align-items: flex-start; max-width: none; margin: 0; padding: 16px 12px; text-align: left; }
 @media (max-width: 768px), (pointer: coarse) { .map-empty { padding: 16px var(--ui-gutter); } }
-.map-person { display: flex; align-items: center; gap: 4px; }
+.map-person { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .map-person > .ui-row { flex: 1; min-width: 0; }
 .map-person > .ui-icon-btn { margin-right: 4px; }
-.map-row-coords { font-variant-numeric: tabular-nums; }
+/* The coordinates and their copy button: a line of their own, lined up under
+   the row's text (row padding + the dot + the row's gap). */
+.map-row-coords-line { display: flex; flex-basis: 100%; align-items: center; gap: 2px; margin-top: -10px; padding: 0 12px 4px 34px; color: var(--text-muted); font-size: var(--text-sm); }
+@media (max-width: 768px) { .map-row-coords-line { padding-left: 38px; padding-right: 16px; } }
+.map-row-coords { font-variant-numeric: tabular-nums; user-select: text; -webkit-user-select: text; }
 .map-person > .ui-btn { margin-right: 8px; }
 .map-row-icon { display: grid; flex: none; place-items: center; width: 16px; color: var(--text-muted); }
 .map-row-icon .ui-ico { width: 16px; height: 16px; }
