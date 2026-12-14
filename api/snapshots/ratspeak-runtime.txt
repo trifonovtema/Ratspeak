@@ -1944,6 +1944,7 @@ pub const ratspeak_runtime::lxmf::RATSPEAK_CHAT_CUSTOM_TYPE_V2: &[u8]
 pub const ratspeak_runtime::lxmf::RATSPEAK_DEFAULT_CAPABILITIES: u64
 pub const ratspeak_runtime::lxmf::STAMP_GENERATION_DEADLINE: core::time::Duration
 pub fn ratspeak_runtime::lxmf::clear_identity_storage_namespace(&std::path::Path) -> core::io::error::Result<()>
+pub fn ratspeak_runtime::lxmf::codec2_audio_file_name(u8) -> core::option::Option<&'static str>
 pub fn ratspeak_runtime::lxmf::contact_card_public_key_from_profile(&std::path::Path, &str) -> core::option::Option<[u8; 64]>
 pub fn ratspeak_runtime::lxmf::decode_ratspeak_chat_extension(&lxmf_core::message::LxMessage) -> core::option::Option<ratspeak_runtime::lxmf::RatspeakChatExtension>
 pub fn ratspeak_runtime::lxmf::delivery_method_name(lxmf_core::constants::DeliveryMethod) -> &'static str
@@ -2944,17 +2945,59 @@ pub fn ratspeak_runtime::vault::validate_passcode(&str) -> core::result::Result<
 pub fn ratspeak_runtime::vault::write_vault(&std::path::Path, &ratspeak_runtime::vault::EncryptedVault) -> core::result::Result<(), ratspeak_runtime::vault::VaultError>
 pub mod ratspeak_runtime::voice
 pub mod ratspeak_runtime::voice::lora
-pub enum ratspeak_runtime::voice::lora::MemoFormatChoice
-pub ratspeak_runtime::voice::lora::MemoFormatChoice::Auto
-pub ratspeak_runtime::voice::lora::MemoFormatChoice::Codec2
-pub ratspeak_runtime::voice::lora::MemoFormatChoice::Opus
-impl ratspeak_runtime::voice::lora::MemoFormatChoice
-pub fn ratspeak_runtime::voice::lora::MemoFormatChoice::key(self) -> &'static str
-pub fn ratspeak_runtime::voice::lora::MemoFormatChoice::parse(&str) -> core::option::Option<Self>
-pub fn ratspeak_runtime::voice::lora::MemoFormatChoice::resolve(self, bool) -> core::option::Option<u8>
-pub const ratspeak_runtime::voice::lora::MEMO_FORMAT_SETTING: &str
 pub fn ratspeak_runtime::voice::lora::memo_mode(&ratspeak_runtime::state::AppState, &str) -> core::option::Option<u8>
 pub async fn ratspeak_runtime::voice::lora::radio_call<F: core::future::future::Future>(F) -> <F as core::future::future::Future>::Output
+pub mod ratspeak_runtime::voice::settings
+pub enum ratspeak_runtime::voice::settings::CallCodec
+pub ratspeak_runtime::voice::settings::CallCodec::Codec2_1600
+pub ratspeak_runtime::voice::settings::CallCodec::Codec2_3200
+pub ratspeak_runtime::voice::settings::CallCodec::Opus
+impl ratspeak_runtime::voice::settings::CallCodec
+pub const ratspeak_runtime::voice::settings::CallCodec::ALL: [Self; 3]
+pub fn ratspeak_runtime::voice::settings::CallCodec::key(self) -> &'static str
+pub fn ratspeak_runtime::voice::settings::CallCodec::parse(&str) -> core::option::Option<Self>
+pub fn ratspeak_runtime::voice::settings::CallCodec::profile(self) -> lxst_core::profile::Profile
+pub enum ratspeak_runtime::voice::settings::MemoFormatChoice
+pub ratspeak_runtime::voice::settings::MemoFormatChoice::Auto
+pub ratspeak_runtime::voice::settings::MemoFormatChoice::Codec2(ratspeak_runtime::voice_memo::compact::Rate)
+pub ratspeak_runtime::voice::settings::MemoFormatChoice::Opus
+impl ratspeak_runtime::voice::settings::MemoFormatChoice
+pub const ratspeak_runtime::voice::settings::MemoFormatChoice::ALL: [Self; 8]
+pub fn ratspeak_runtime::voice::settings::MemoFormatChoice::key(self) -> &'static str
+pub fn ratspeak_runtime::voice::settings::MemoFormatChoice::parse(&str) -> core::option::Option<Self>
+pub fn ratspeak_runtime::voice::settings::MemoFormatChoice::resolve(self, bool) -> core::option::Option<u8>
+pub enum ratspeak_runtime::voice::settings::RadioCodec
+pub ratspeak_runtime::voice::settings::RadioCodec::Codec2_1200
+pub ratspeak_runtime::voice::settings::RadioCodec::Codec2_1300
+pub ratspeak_runtime::voice::settings::RadioCodec::Codec2_700C
+impl ratspeak_runtime::voice::settings::RadioCodec
+pub const ratspeak_runtime::voice::settings::RadioCodec::ALL: [Self; 3]
+pub fn ratspeak_runtime::voice::settings::RadioCodec::key(self) -> &'static str
+pub fn ratspeak_runtime::voice::settings::RadioCodec::mode(self) -> lxst_core::wire::Codec2Mode
+pub fn ratspeak_runtime::voice::settings::RadioCodec::parse(&str) -> core::option::Option<Self>
+pub struct ratspeak_runtime::voice::settings::RadioTransmit
+pub ratspeak_runtime::voice::settings::RadioTransmit::codec: ratspeak_runtime::voice::settings::RadioCodec
+pub ratspeak_runtime::voice::settings::RadioTransmit::packet_ms: u16
+impl ratspeak_runtime::voice::settings::RadioTransmit
+pub fn ratspeak_runtime::voice::settings::RadioTransmit::label(self) -> alloc::string::String
+pub fn ratspeak_runtime::voice::settings::RadioTransmit::transmit(self) -> core::option::Option<lxst_telephony::media::Codec2Transmit>
+impl core::default::Default for ratspeak_runtime::voice::settings::RadioTransmit
+pub fn ratspeak_runtime::voice::settings::RadioTransmit::default() -> Self
+pub struct ratspeak_runtime::voice::settings::VoiceSettings
+pub ratspeak_runtime::voice::settings::VoiceSettings::call: ratspeak_runtime::voice::settings::CallCodec
+pub ratspeak_runtime::voice::settings::VoiceSettings::memo: ratspeak_runtime::voice::settings::MemoFormatChoice
+pub ratspeak_runtime::voice::settings::VoiceSettings::radio: ratspeak_runtime::voice::settings::RadioTransmit
+impl ratspeak_runtime::voice::settings::VoiceSettings
+pub fn ratspeak_runtime::voice::settings::VoiceSettings::to_json(self) -> serde_json::value::Value
+pub const ratspeak_runtime::voice::settings::CALL_CODEC_SETTING: &str
+pub const ratspeak_runtime::voice::settings::DEFAULT_RADIO_PACKET_MS: u16
+pub const ratspeak_runtime::voice::settings::MEMO_FORMAT_SETTING: &str
+pub const ratspeak_runtime::voice::settings::RADIO_CODEC_SETTING: &str
+pub const ratspeak_runtime::voice::settings::RADIO_PACKET_MS: [u16; 3]
+pub const ratspeak_runtime::voice::settings::RADIO_PACKET_SETTING: &str
+pub fn ratspeak_runtime::voice::settings::load(&ratspeak_db::db::DbPool) -> ratspeak_runtime::voice::settings::VoiceSettings
+pub fn ratspeak_runtime::voice::settings::parse_radio_packet_ms(&str) -> core::option::Option<u16>
+pub fn ratspeak_runtime::voice::settings::store(&ratspeak_db::db::DbPool, &str, &str) -> core::result::Result<&'static str, alloc::string::String>
 pub struct ratspeak_runtime::voice::LxstVoiceServiceHandle
 impl core::ops::drop::Drop for ratspeak_runtime::voice::LxstVoiceServiceHandle
 pub fn ratspeak_runtime::voice::LxstVoiceServiceHandle::drop(&mut self)
@@ -2975,10 +3018,30 @@ pub fn ratspeak_runtime::voice::voice_status(&ratspeak_runtime::state::AppState)
 pub type ratspeak_runtime::voice::VoiceResult<T> = core::result::Result<T, alloc::string::String>
 pub mod ratspeak_runtime::voice_memo
 pub mod ratspeak_runtime::voice_memo::compact
+pub enum ratspeak_runtime::voice_memo::compact::Rate
+pub ratspeak_runtime::voice_memo::compact::Rate::C1200
+pub ratspeak_runtime::voice_memo::compact::Rate::C1300
+pub ratspeak_runtime::voice_memo::compact::Rate::C1400
+pub ratspeak_runtime::voice_memo::compact::Rate::C1600
+pub ratspeak_runtime::voice_memo::compact::Rate::C2400
+pub ratspeak_runtime::voice_memo::compact::Rate::C3200
+pub ratspeak_runtime::voice_memo::compact::Rate::C700
+impl ratspeak_runtime::voice_memo::compact::Rate
+pub const ratspeak_runtime::voice_memo::compact::Rate::ALL: [Self; 7]
+pub const fn ratspeak_runtime::voice_memo::compact::Rate::filename(self) -> &'static str
+pub const fn ratspeak_runtime::voice_memo::compact::Rate::frame_bytes(self) -> usize
+pub fn ratspeak_runtime::voice_memo::compact::Rate::from_mode(u8) -> core::option::Option<Self>
+pub const fn ratspeak_runtime::voice_memo::compact::Rate::mode(self) -> u8
+pub const fn ratspeak_runtime::voice_memo::compact::Rate::name(self) -> &'static str
+pub const fn ratspeak_runtime::voice_memo::compact::Rate::native(self) -> lxst_codec2::Mode
+pub const fn ratspeak_runtime::voice_memo::compact::Rate::playback_bytes(self) -> usize
+pub const fn ratspeak_runtime::voice_memo::compact::Rate::record_bytes(self) -> usize
+pub const fn ratspeak_runtime::voice_memo::compact::Rate::record_ms(self) -> u32
 pub struct ratspeak_runtime::voice_memo::compact::Source
 impl ratspeak_runtime::voice_memo::compact::Source
 pub fn ratspeak_runtime::voice_memo::compact::Source::new(alloc::vec::Vec<u8>, u32) -> ratspeak_runtime::voice_memo::VoiceMemoResult<Self>
 pub fn ratspeak_runtime::voice_memo::compact::Source::next_decoded(&mut self) -> ratspeak_runtime::voice_memo::VoiceMemoResult<core::option::Option<lxst_core::raw::RawAudioFrame>>
+pub fn ratspeak_runtime::voice_memo::compact::Source::with_rate(ratspeak_runtime::voice_memo::compact::Rate, alloc::vec::Vec<u8>, u32) -> ratspeak_runtime::voice_memo::VoiceMemoResult<Self>
 pub const ratspeak_runtime::voice_memo::compact::FILENAME: &str
 pub const ratspeak_runtime::voice_memo::compact::FRAME_BYTES: usize
 pub const ratspeak_runtime::voice_memo::compact::FRAME_MS: u32
@@ -2990,15 +3053,21 @@ pub const ratspeak_runtime::voice_memo::compact::RECORD_BYTES: usize
 pub const ratspeak_runtime::voice_memo::compact::RECORD_MS: u32
 pub const ratspeak_runtime::voice_memo::compact::SAMPLE_RATE: u32
 pub fn ratspeak_runtime::voice_memo::compact::codec() -> alloc::boxed::Box<lxst_codec2::Codec>
+pub fn ratspeak_runtime::voice_memo::compact::codec_for(ratspeak_runtime::voice_memo::compact::Rate) -> alloc::boxed::Box<lxst_codec2::Codec>
 pub fn ratspeak_runtime::voice_memo::compact::encode(&mut lxst_codec2::Codec, &lxst_core::raw::RawAudioFrame) -> ratspeak_runtime::voice_memo::VoiceMemoResult<alloc::vec::Vec<u8>>
 pub fn ratspeak_runtime::voice_memo::compact::inspect(&[u8]) -> ratspeak_runtime::voice_memo::VoiceMemoResult<ratspeak_runtime::voice_memo::VoiceMemoMetadata>
+pub fn ratspeak_runtime::voice_memo::compact::inspect_rate(ratspeak_runtime::voice_memo::compact::Rate, &[u8]) -> ratspeak_runtime::voice_memo::VoiceMemoResult<ratspeak_runtime::voice_memo::VoiceMemoMetadata>
 pub enum ratspeak_runtime::voice_memo::MemoFormat
-pub ratspeak_runtime::voice_memo::MemoFormat::Compact
+pub ratspeak_runtime::voice_memo::MemoFormat::Codec2(ratspeak_runtime::voice_memo::compact::Rate)
 pub ratspeak_runtime::voice_memo::MemoFormat::Opus
 impl ratspeak_runtime::voice_memo::MemoFormat
+pub const ratspeak_runtime::voice_memo::MemoFormat::COMPACT: Self
+pub fn ratspeak_runtime::voice_memo::MemoFormat::all() -> impl core::iter::traits::iterator::Iterator<Item = Self>
+pub const fn ratspeak_runtime::voice_memo::MemoFormat::codec2(self) -> core::option::Option<ratspeak_runtime::voice_memo::compact::Rate>
 pub const fn ratspeak_runtime::voice_memo::MemoFormat::filename(self) -> &'static str
 pub fn ratspeak_runtime::voice_memo::MemoFormat::from_mode(u8) -> ratspeak_runtime::voice_memo::VoiceMemoResult<Self>
 pub const fn ratspeak_runtime::voice_memo::MemoFormat::max_duration_ms(self) -> u32
+pub const fn ratspeak_runtime::voice_memo::MemoFormat::max_record_bytes(self) -> core::option::Option<usize>
 pub const fn ratspeak_runtime::voice_memo::MemoFormat::mime(self) -> &'static str
 pub const fn ratspeak_runtime::voice_memo::MemoFormat::mode(self) -> u8
 pub struct ratspeak_runtime::voice_memo::VoiceMemoDraft
