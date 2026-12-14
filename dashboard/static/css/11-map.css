@@ -10,6 +10,7 @@ html:not([data-map="on"]) [data-view="map"], html:not([data-map="on"]) #view-map
 .map-person { display: flex; align-items: center; gap: 4px; }
 .map-person > .ui-row { flex: 1; min-width: 0; }
 .map-person > .ui-icon-btn { margin-right: 4px; }
+.map-row-coords { font-variant-numeric: tabular-nums; }
 .map-person > .ui-btn { margin-right: 8px; }
 .map-row-icon { display: grid; flex: none; place-items: center; width: 16px; color: var(--text-muted); }
 .map-row-icon .ui-ico { width: 16px; height: 16px; }

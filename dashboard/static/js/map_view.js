@@ -821,6 +821,12 @@
         return (m < 10000 ? (m / 1000).toFixed(1) : Math.round(m / 1000)) + ' km away';
     }
 
+    // "55.75580, 37.61730": five decimals is about a metre, the form maps and
+    // navigators take when pasted.
+    function coordsText(row) {
+        return Number(row.latitude).toFixed(5) + ', ' + Number(row.longitude).toFixed(5);
+    }
+
     // Both lists empty: one line for the page instead of two captions.
     function renderLists() {
         var people = document.getElementById('map-people-list');
@@ -842,8 +848,10 @@
                 '<button type="button" class="ui-row map-row-select" data-hash="' + esc(row.dest_hash) + '">' +
                 '<span class="map-row-dot" aria-hidden="true"></span>' +
                 '<span class="ui-row-main"><span class="ui-row-title">' + esc(name) + (sos ? ' <span class="map-sos-tag">SOS</span>' : '') + '</span>' +
-                '<span class="ui-row-sub">' + esc((sos ? 'SOS for ' + RS.sos.since(sos.started_at) + ' · ' : '') + (where ? where + ' · ' : '') + 'updated ' + RS.kit.time.sentence(row.fixed_at)) + '</span></span>' +
+                '<span class="ui-row-sub">' + esc((sos ? 'SOS for ' + RS.sos.since(sos.started_at) + ' · ' : '') + (where ? where + ' · ' : '') + 'updated ' + RS.kit.time.sentence(row.fixed_at)) + '</span>' +
+                '<span class="ui-row-sub map-row-coords">' + esc(coordsText(row)) + '</span></span>' +
                 '</button>' +
+                '<button type="button" class="ui-icon-btn ui-icon-btn--sm" data-copy-coords="' + esc(coordsText(row)) + '" aria-label="' + esc('Copy ' + name + '\'s coordinates') + '" title="Copy coordinates">' + RS.kit.icon('copy') + '</button>' +
                 (shared ? '<button type="button" class="ui-icon-btn ui-icon-btn--sm" data-forget="' + esc(row.dest_hash) + '" aria-label="' + esc('Hide ' + name + ' until they share again') + '" title="Hide until they share again">' + RS.kit.icon('x') + '</button>' : '') +
                 '</div>';
         }).join('') : '<p class="map-list-note">No one shares their location with you yet.</p>';
@@ -901,6 +909,14 @@
         var people = document.getElementById('map-people-list');
         var shares = document.getElementById('map-shares-list');
         people.addEventListener('click', function(e) {
+            var copy = e.target.closest('[data-copy-coords]');
+            if (copy) {
+                RS.copyText(copy.dataset.copyCoords).then(function(ok) {
+                    if (ok) toast('Coordinates copied', 'toast-success', 1500);
+                    else toast('Couldn\'t copy the coordinates.', 'toast-error');
+                });
+                return;
+            }
             var forget = e.target.closest('[data-forget]');
             if (forget) {
                 var hash = forget.dataset.forget;
