@@ -126,47 +126,76 @@
         return names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more';
     }
 
-    // The bottom bar's announce ring (nav.js), red: it grows and fills over
-    // the hold, from the finger, or from the button's centre for a key.
-    var RING_R = 55;
-    var RING_C = 2 * Math.PI * RING_R;
-    function holdRing(button, e) {
-        if (!document.body || typeof document.createElement !== 'function') return null;
-        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return null;
-        var x = e && typeof e.clientX === 'number' ? e.clientX : null;
-        var y = e && typeof e.clientY === 'number' ? e.clientY : null;
-        if (x === null || y === null || (x === 0 && y === 0)) {
-            var box = button.getBoundingClientRect();
-            x = box.left + box.width / 2;
-            y = box.top + box.height / 2;
+    // While held: red waves leave the button like the announce ring (nav.js),
+    // closer together as the hold goes on, and the button counts 3, 2, 1, a
+    // light tap on each number; at the end a double burst and a strong
+    // vibration. Let go early and the waves fade. Reduced motion keeps the
+    // numbers and the taps, without waves.
+    function tap(kind) {
+        if (typeof haptic === 'function') haptic(kind);
+        else if (navigator.vibrate) navigator.vibrate(kind === 'heavy' ? 40 : 12);
+    }
+    function holdEffect(button) {
+        var label = typeof button.querySelector === 'function' ? button.querySelector('.sos-btn-text, .sos-tab-mark') : null;
+        var text = label ? label.textContent : '';
+        var next = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function(fn) { return setTimeout(fn, 16); };
+        var stop = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
+        var still = !document.body || typeof document.createElement !== 'function' || typeof button.getBoundingClientRect !== 'function' ||
+            (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        var layer = null;
+        var box = null;
+        if (!still) {
+            layer = document.createElement('div');
+            layer.className = 'sos-waves';
+            layer.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(layer);
+            box = button.getBoundingClientRect();
         }
-        var ring = document.createElement('div');
-        ring.className = 'hold-ring hold-ring--sos';
-        ring.style.left = x + 'px';
-        ring.style.top = y + 'px';
-        ring.innerHTML = '<svg viewBox="0 0 120 120">' +
-            '<circle class="hold-ring-track" cx="60" cy="60" r="' + RING_R + '"/>' +
-            '<circle class="hold-ring-arc" cx="60" cy="60" r="' + RING_R + '" stroke-dasharray="' + RING_C + '" ' +
-            'stroke-dashoffset="' + RING_C + '" transform="rotate(-90 60 60)"/></svg>';
-        document.body.appendChild(ring);
-        var arc = ring.querySelector('.hold-ring-arc');
+        function wave(burst) {
+            if (!layer) return;
+            var w = document.createElement('div');
+            w.className = 'sos-wave' + (burst ? ' sos-wave--burst' : '');
+            w.style.left = box.left + 'px';
+            w.style.top = box.top + 'px';
+            w.style.width = box.width + 'px';
+            w.style.height = box.height + 'px';
+            layer.appendChild(w);
+            setTimeout(function() { w.remove(); }, burst ? 1200 : 1000);
+        }
         var started = Date.now();
+        var shown = 0;
+        var nextWave = 0;
         var frame = null;
         function step() {
-            var progress = Math.min((Date.now() - started) / HOLD_MS, 1);
-            ring.style.opacity = '1';
-            ring.style.setProperty('--hold-progress', 1 - Math.pow(1 - progress, 3));
-            arc.setAttribute('stroke-dashoffset', String(RING_C * (1 - progress)));
-            if (progress >= 0.9) ring.classList.add('threshold-reached');
-            if (progress < 1) frame = requestAnimationFrame(step);
+            var elapsed = Date.now() - started;
+            var progress = Math.min(elapsed / HOLD_MS, 1);
+            var number = 3 - Math.min(2, Math.floor(progress * 3));
+            if (number !== shown && progress < 1) {
+                shown = number;
+                if (label) label.textContent = String(number);
+                tap('light');
+            }
+            if (elapsed >= nextWave && progress < 1) {
+                wave(false);
+                nextWave = elapsed + 520 - 380 * progress;
+            }
+            if (progress < 1) frame = next(step);
         }
-        frame = requestAnimationFrame(step);
+        step();
         return {
             end: function(cancelled) {
-                if (frame) cancelAnimationFrame(frame);
-                if (!cancelled) { ring.remove(); return; }
-                ring.classList.add('cancelling');
-                setTimeout(function() { ring.remove(); }, 120);
+                if (frame) stop(frame);
+                if (label) label.textContent = text;
+                if (!cancelled) {
+                    tap('heavy');
+                    wave(true);
+                    setTimeout(function() { wave(true); }, 140);
+                    if (layer) setTimeout(function() { layer.remove(); }, 1400);
+                    return;
+                }
+                if (!layer) return;
+                layer.classList.add('is-fading');
+                setTimeout(function() { layer.remove(); }, 220);
             }
         };
     }
@@ -187,8 +216,7 @@
             }
             done = false;
             button.classList.add('is-holding');
-            ring = holdRing(button, e);
-            if (navigator.vibrate) navigator.vibrate(20);
+            ring = holdEffect(button);
             timer = setTimeout(function() {
                 timer = null;
                 done = true;
