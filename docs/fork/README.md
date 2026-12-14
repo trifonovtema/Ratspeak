@@ -138,6 +138,7 @@ ratspeak/
 | About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
 | Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; a call ended from the other side says "Peer hung up" or "Connection lost" (needs our rsLXST fork, which also fixes a radio caller that sent and heard nothing); Codec2 calls buffer a second of speech or more; Settings › Voice picks the codec of voice messages (Opus by default, Auto, or Codec2 700C to 3200, also from a long press on the microphone), of Calls (Opus, Codec2 3200 or 1600) and of Radio calls (Codec2 700C, 1200 or 1300, 400 ms to 1.2 s a packet); a Call to someone reached over a LoRa radio offers a Radio call instead, and one that arrives over a radio is declined (needs our rsLXST fork); see [Voice over LoRa](#voice-over-lora) and [Settings › Voice](#settings--voice) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-runtime/src/voice/guard.rs`, `crates/ratspeak-runtime/src/voice/settings.rs`, `crates/ratspeak-runtime/src/voice_memo/compact.rs`, `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js`, `dashboard/static/js/voice_settings.js` |
 | Speaker or earpiece | on a phone, a button during a Call, a Radio call and a playing voice message puts the sound on the loud speaker or the earpiece; a Call starts at the ear, a Radio call and a voice message out loud, or as last chosen for each; headphones and Bluetooth take the sound, and the button can still force the speaker; calls and voice messages play louder, levelled and limited ([Loudness](#loudness)); answering or starting a call opens its chat ([A call runs in its chat](#a-call-runs-in-its-chat)); see [Speaker or earpiece](#speaker-or-earpiece) | `crates/ratspeak-runtime/src/voice/route.rs`, `crates/ratspeak-runtime/src/platform_ios.rs`, `RatspeakAudioRoute.kt`, `dashboard/static/js/voice_route.js` |
+| Ringing on the iPhone | an incoming Call or Radio call rings like a phone call, with vibration, on the loud speaker and with the silent switch on, open or in the background while iOS keeps the app running, until it is answered, declined or ends; in the background a notification "Incoming call from …" goes with it and goes away with the call; a message outside the open chat sounds and vibrates with the app open, and its notification has a sound; see [Ringing and alerts on the iPhone](#ringing-and-alerts-on-the-iphone) | `crates/ratspeak-runtime/src/alert_sound.rs`, `crates/ratspeak-runtime/src/platform_ios/alert.rs`, `crates/ratspeak-runtime/src/voice/ring.rs`, `dashboard/static/js/voice_ringtones.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -353,6 +354,62 @@ does not: open the app yourself.
 
 With a free team the app stops opening after 7 days: run `make ios` again
 (data stays).
+
+### Ringing and alerts on the iPhone
+
+Upstream rings an incoming call on iOS with Web Audio in the WKWebView.
+That stays silent: Web Audio follows the ring/silent switch, its
+AudioContext stays suspended until the screen is tapped, a call's
+`PlayAndRecord` session left behind can put it on the earpiece, and the
+page stops in the background. The fork rings natively instead:
+
+- **The ring.** When an incoming call surfaces (`surface_incoming_call`
+  in `voice.rs`), `voice/ring.rs` starts it: an `AVAudioPlayer` loops the
+  same melody the page plays (synthesized into a WAV in
+  `alert_sound.rs`, no recorded sound) on an `AVAudioSessionCategoryPlayback`
+  session, so it is heard with the silent switch on and on the loud
+  speaker (or connected headphones), whatever speaker a call would use;
+  the phone vibrates twice a round (`kSystemSoundID_Vibrate`). It
+  interrupts music as a phone call does; in the background, where iOS may
+  refuse that, it mixes. It stops when the call is answered (before the
+  call's own audio starts), declined, hung up, cancelled by the caller or
+  timed out, when the voice service stops, and after 2 minutes at most;
+  then the session it found is put back (category, mode, options), so the
+  call's audio and the speaker/earpiece choice work as before. A call's
+  session taking over ends the ring's claim, so a late stop never cuts the
+  call's audio (`platform_ios/alert.rs`).
+- **The page.** `voice_ringtones.js` asks for the ring on iOS through the
+  command `voice_ringtone { args: { play } }` (answering `{ringing}`), as
+  Android uses `RatspeakAndroid.playCallRingtone`; Rust rings only while a
+  call really rings, so a page that wakes with an old call cannot start
+  it. When Rust does not ring, the page falls back to Web Audio. The
+  outgoing ringback and the timeout cue stay on Web Audio.
+- **Notifications.** In the background the call also posts "Incoming call
+  from …"; a tap opens the app, and the notification is withdrawn when
+  the call stops ringing (`NativeNotifier::withdraw`, iOS only). While the
+  app rings by itself it is silent; otherwise it plays the ring (25.6 s).
+  Message notifications play a short chime. Both sounds are WAV files the
+  app writes to its `Library/Sounds` on first use (`ratspeak-call.wav`,
+  `ratspeak-message.wav`), because the notification plugin takes only a
+  sound name, and the name `default` (upstream's) names no file. They are
+  not time-sensitive: tauri-plugin-notification 2.3.3 cannot set an
+  interruption level, and posting outside it would crash its tap handler.
+- **Messages with the app open.** A message outside the open chat shows
+  the toast as before, and on the iPhone also plays the chime as an alert
+  sound (only a vibration with the silent switch on), at most once in 2 s,
+  never for a muted chat, and not with notifications off in Settings
+  (command `message_alert`).
+- **Permission.** The app asks for notifications once at start (upstream).
+  On the iPhone it asks again at a later start while iOS still reports the
+  question unanswered; iOS shows it only once.
+
+What it cannot do: iOS suspends an app in the background a few seconds
+after it stops playing sound, unless something keeps it running (a
+Bluetooth board connected, location sharing, a call). A suspended app
+receives nothing over Wi-Fi or TCP, so no call rings and no message is
+notified until it is opened. Ringing a suspended app would need CallKit
+with VoIP push (PushKit) from a push server, which Reticulum has not;
+not done.
 
 ## Android
 
@@ -823,3 +880,4 @@ less commit to carry.
 | Messages stay "sending" over LoRa | boards on different radio settings, or no board connected | check settings on every device; the firmware guide's Debugging section |
 | `make ios`: "No iPhone found" | cable, lock, trust | unlock, Trust, Developer Mode |
 | iPhone app does not open after a week | free-team profile expired | `make ios` |
+| iPhone: no ring or notification in the background | iOS suspended the app (no board on Bluetooth, no location share), or notifications are off | keep a board connected or the app open; allow notifications in iOS Settings; see [Ringing and alerts on the iPhone](#ringing-and-alerts-on-the-iphone) |
