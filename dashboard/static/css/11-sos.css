@@ -3,14 +3,18 @@
 .sos-card-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
 .sos-card-sub { margin: 0; color: var(--text-secondary); font-size: var(--text-sm); }
 
-/* Held for two seconds, counting 3, 2, 1 inside the announce hold ring in red (sos.js holdEffect), then the countdown opens. */
+/* Held for two seconds among big red rings with a large 3, 2, 1 mid-screen (sos.js holdEffect), then the countdown opens. */
 .sos-btn { position: relative; display: inline-grid; flex: none; place-items: center; width: 72px; height: 72px; padding: 0; border: 0; border-radius: 50%; background: var(--status-error); color: var(--on-overlay); box-shadow: 0 0 0 4px rgba(var(--status-error-rgb), 0.2), var(--shadow-hover); font: inherit; font-size: var(--text-lg); font-weight: 700; letter-spacing: .04em; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .sos-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
 .sos-btn:disabled, .sos-btn.is-on { opacity: .55; cursor: default; }
 .sos-btn-text { position: relative; }
-/* The hold (sos.js holdEffect): the announce hold ring (12-animations.css) in red; the three rings after it come from .announce-ring with a red stroke. */
-.hold-ring--sos .hold-ring-track, .hold-ring--sos .hold-ring-arc { stroke: var(--status-error); }
-.sos-btn.is-holding .sos-btn-text, .sos-tab.is-holding .sos-tab-mark { font-variant-numeric: tabular-nums; }
+/* The hold (sos.js holdEffect): rings from .announce-ring (12-animations.css) with a red stroke, and the count in the middle of the screen. */
+.sos-waves { transition: opacity .2s ease-out; }
+.sos-waves.is-fading, .sos-count.is-fading { opacity: 0; }
+.sos-count { position: fixed; inset: 0; z-index: var(--z-toast); display: grid; place-items: center; pointer-events: none; transition: opacity .2s ease-out; }
+.sos-count > span { color: var(--status-error); font-size: min(42vw, 42vh, 320px); font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; text-shadow: 0 4px 32px rgba(var(--status-error-rgb), .35); animation: sos-count-pop .5s cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+@keyframes sos-count-pop { 0% { transform: scale(.55); opacity: 0; } 100% { transform: scale(1); opacity: .92; } }
+@media (prefers-reduced-motion: reduce) { .sos-count > span { animation: none; opacity: .92; } }
 /* Phone: a red tab in the middle of the tab bar; while ours is on it dims, the bar ends it. */
 .sos-tab { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .sos-tab-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: var(--status-error); color: var(--on-overlay); box-shadow: 0 0 0 4px rgba(var(--status-error-rgb), 0.28), 0 2px 10px rgba(var(--status-error-rgb), 0.45); font-size: var(--text-sm); font-weight: 700; letter-spacing: .05em; }

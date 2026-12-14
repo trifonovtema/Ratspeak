@@ -126,14 +126,15 @@
         return names.slice(0, 2).join(', ') + ' and ' + (names.length - 2) + ' more';
     }
 
-    // While held: the announce hold (nav.js) in red, a ring that grows and
-    // fills around the button, and the button counts 3, 2, 1 with a light tap
-    // on each number. At two seconds three big red waves spread out like a
-    // sent announce, with a strong vibration. Let go early and the ring
-    // fades. Reduced motion keeps the numbers and the taps, without rings.
+    // While held: big red rings spread from the button like a sent announce
+    // (nav.js), one after another, and a large 3, 2, 1 counts down in the
+    // middle of the screen with a light tap on each number. At two seconds a
+    // strong vibration, and the countdown dialog opens. Let go early and the
+    // rings and the number fade. Reduced motion keeps the numbers and taps,
+    // without rings.
     var RING_R = 55;
-    var RING_C = 2 * Math.PI * RING_R;
     var SVG_NS = 'http://www.w3.org/2000/svg';
+    var WAVE_EVERY_MS = 400;
     function tap(kind) {
         if (typeof haptic === 'function') haptic(kind);
         else if (navigator.vibrate) navigator.vibrate(kind === 'heavy' ? 40 : 12);
@@ -142,100 +143,87 @@
         if (typeof _wobbleCirclePath === 'function') return _wobbleCirclePath(RING_R, seed);
         return 'M' + (60 - RING_R) + ' 60a' + RING_R + ' ' + RING_R + ' 0 1 0 ' + (2 * RING_R) + ' 0a' + RING_R + ' ' + RING_R + ' 0 1 0 ' + (-2 * RING_R) + ' 0Z';
     }
-    // Three rings from the button's centre, as a sent announce does.
-    function burst(cx, cy) {
-        var overlay = document.createElement('div');
-        overlay.className = 'announce-overlay';
-        overlay.setAttribute('aria-hidden', 'true');
-        overlay.style.setProperty('--ring-cx', cx + 'px');
-        overlay.style.setProperty('--ring-cy', cy + 'px');
-        for (var i = 0; i < 3; i++) {
+    function holdEffect(button) {
+        var next = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function(fn) { return setTimeout(fn, 16); };
+        var stop = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
+        var canDraw = !!document.body && typeof document.createElement === 'function';
+        var still = !canDraw || typeof button.getBoundingClientRect !== 'function' ||
+            (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+        var waves = null;
+        var count = null;
+        if (canDraw) {
+            count = document.createElement('div');
+            count.className = 'sos-count';
+            count.setAttribute('aria-hidden', 'true');
+            document.body.appendChild(count);
+        }
+        if (!still) {
+            var box = button.getBoundingClientRect();
+            waves = document.createElement('div');
+            waves.className = 'announce-overlay sos-waves';
+            waves.setAttribute('aria-hidden', 'true');
+            waves.style.setProperty('--ring-cx', (box.left + box.width / 2) + 'px');
+            waves.style.setProperty('--ring-cy', (box.top + box.height / 2) + 'px');
+            document.body.appendChild(waves);
+        }
+        var seed = 0;
+        function wave() {
+            if (!waves) return;
             var ring = document.createElement('div');
             ring.className = 'announce-ring';
-            ring.style.animationDelay = (i * 0.2) + 's';
             var svg = document.createElementNS(SVG_NS, 'svg');
             svg.setAttribute('viewBox', '0 0 120 120');
             var path = document.createElementNS(SVG_NS, 'path');
-            path.setAttribute('d', circlePath(i));
+            path.setAttribute('d', circlePath(seed++ % 3));
             path.setAttribute('fill', 'none');
             path.setAttribute('stroke', 'var(--status-error)');
             path.setAttribute('stroke-width', '2.5');
             svg.appendChild(path);
             ring.appendChild(svg);
-            overlay.appendChild(ring);
-        }
-        document.body.appendChild(overlay);
-        setTimeout(function() { overlay.remove(); }, 2500);
-    }
-    function holdEffect(button) {
-        var label = typeof button.querySelector === 'function' ? button.querySelector('.sos-btn-text, .sos-tab-mark') : null;
-        var text = label ? label.textContent : '';
-        var next = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : function(fn) { return setTimeout(fn, 16); };
-        var stop = typeof cancelAnimationFrame === 'function' ? cancelAnimationFrame : clearTimeout;
-        var still = !document.body || typeof document.createElement !== 'function' || typeof button.getBoundingClientRect !== 'function' ||
-            (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
-        var ring = null;
-        var arc = null;
-        var cx = 0;
-        var cy = 0;
-        if (!still) {
-            var box = button.getBoundingClientRect();
-            cx = box.left + box.width / 2;
-            cy = box.top + box.height / 2;
-            ring = document.createElement('div');
-            ring.className = 'hold-ring hold-ring--sos';
-            ring.setAttribute('aria-hidden', 'true');
-            ring.style.left = cx + 'px';
-            ring.style.top = cy + 'px';
-            ring.innerHTML =
-                '<svg viewBox="0 0 120 120">' +
-                    '<circle class="hold-ring-track" cx="60" cy="60" r="' + RING_R + '"/>' +
-                    '<circle class="hold-ring-arc" cx="60" cy="60" r="' + RING_R + '" stroke-dasharray="' + RING_C + '" ' +
-                        'stroke-dashoffset="' + RING_C + '" transform="rotate(-90 60 60)"/>' +
-                '</svg>';
-            document.body.appendChild(ring);
-            arc = ring.querySelector('.hold-ring-arc');
+            waves.appendChild(ring);
+            setTimeout(function() { ring.remove(); }, 1900);
         }
         var started = Date.now();
         var shown = 0;
-        var primed = false;
+        var nextWave = 0;
         var frame = null;
         function step() {
-            var progress = Math.min((Date.now() - started) / HOLD_MS, 1);
+            var elapsed = Date.now() - started;
+            var progress = Math.min(elapsed / HOLD_MS, 1);
             var number = 3 - Math.min(2, Math.floor(progress * 3));
             if (number !== shown && progress < 1) {
                 shown = number;
-                if (label) label.textContent = String(number);
+                if (count) {
+                    // A fresh element restarts the pop animation for each number.
+                    var digit = document.createElement('span');
+                    digit.textContent = String(number);
+                    count.textContent = '';
+                    count.appendChild(digit);
+                }
                 tap('light');
             }
-            if (ring) {
-                ring.style.opacity = '1';
-                // Starts just outside the button and grows, as the announce ring does.
-                ring.style.setProperty('--hold-progress', 0.85 + 0.45 * (1 - Math.pow(1 - progress, 3)));
-                arc.setAttribute('stroke-dashoffset', String(RING_C * (1 - progress)));
-                if (!primed && progress >= 0.9) {
-                    primed = true;
-                    ring.classList.add('threshold-reached');
-                }
+            if (elapsed >= nextWave && progress < 1) {
+                wave();
+                nextWave = elapsed + WAVE_EVERY_MS;
             }
             if (progress < 1) frame = next(step);
         }
         step();
+        function fade(el, ms) {
+            if (!el) return;
+            el.classList.add('is-fading');
+            setTimeout(function() { el.remove(); }, ms);
+        }
         return {
             end: function(cancelled) {
                 if (frame) stop(frame);
-                if (label) label.textContent = text;
                 if (!cancelled) tap('heavy');
-                if (!ring) return;
-                var gone = ring;
-                ring = null;
-                if (cancelled) {
-                    gone.classList.add('cancelling');
-                    setTimeout(function() { gone.remove(); }, 120);
-                    return;
-                }
-                gone.remove();
-                burst(cx, cy);
+                fade(count, 200);
+                // Rings already out finish spreading when it fires; let go early and they fade.
+                if (cancelled) fade(waves, 220);
+                else if (waves) setTimeout(function() { waves.remove(); }, 1900);
+                count = null;
+                waves = null;
             }
         };
     }
