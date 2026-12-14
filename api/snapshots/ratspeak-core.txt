@@ -148,12 +148,15 @@ pub fn ratspeak_core::notification::NativeNotification::message(impl core::conve
 pub struct ratspeak_core::notification::NoopNotifier
 impl ratspeak_core::notification::NativeNotifier for ratspeak_core::notification::NoopNotifier
 pub fn ratspeak_core::notification::NoopNotifier::notify(&self, ratspeak_core::notification::NativeNotification)
+pub fn ratspeak_core::notification::NoopNotifier::withdraw(&self, i32)
 pub fn ratspeak_core::notification::NoopNotifier::withdraw_all(&self)
 pub trait ratspeak_core::notification::NativeNotifier: core::marker::Send + core::marker::Sync
 pub fn ratspeak_core::notification::NativeNotifier::notify(&self, ratspeak_core::notification::NativeNotification)
+pub fn ratspeak_core::notification::NativeNotifier::withdraw(&self, i32)
 pub fn ratspeak_core::notification::NativeNotifier::withdraw_all(&self)
 impl ratspeak_core::notification::NativeNotifier for ratspeak_core::notification::NoopNotifier
 pub fn ratspeak_core::notification::NoopNotifier::notify(&self, ratspeak_core::notification::NativeNotification)
+pub fn ratspeak_core::notification::NoopNotifier::withdraw(&self, i32)
 pub fn ratspeak_core::notification::NoopNotifier::withdraw_all(&self)
 pub fn ratspeak_core::notification::with_preview(ratspeak_core::notification::NativeNotification, ratspeak_core::notification::NotificationPreview) -> ratspeak_core::notification::NativeNotification
 pub mod ratspeak_core::radio
@@ -311,6 +314,7 @@ pub fn ratspeak_core::emitter::NoopEmitter::try_emit(&self, &str, serde_json::va
 pub struct ratspeak_core::NoopNotifier
 impl ratspeak_core::notification::NativeNotifier for ratspeak_core::notification::NoopNotifier
 pub fn ratspeak_core::notification::NoopNotifier::notify(&self, ratspeak_core::notification::NativeNotification)
+pub fn ratspeak_core::notification::NoopNotifier::withdraw(&self, i32)
 pub fn ratspeak_core::notification::NoopNotifier::withdraw_all(&self)
 pub const ratspeak_core::LXMF_DELIVERY_APP_NAME: &str
 pub const ratspeak_core::LXMF_PROPAGATION_APP_NAME: &str
@@ -322,9 +326,11 @@ pub fn ratspeak_core::emitter::NoopEmitter::emit(&self, &str, serde_json::value:
 pub fn ratspeak_core::emitter::NoopEmitter::try_emit(&self, &str, serde_json::value::Value) -> core::result::Result<(), ratspeak_core::emitter::EmitError>
 pub trait ratspeak_core::NativeNotifier: core::marker::Send + core::marker::Sync
 pub fn ratspeak_core::NativeNotifier::notify(&self, ratspeak_core::notification::NativeNotification)
+pub fn ratspeak_core::NativeNotifier::withdraw(&self, i32)
 pub fn ratspeak_core::NativeNotifier::withdraw_all(&self)
 impl ratspeak_core::notification::NativeNotifier for ratspeak_core::notification::NoopNotifier
 pub fn ratspeak_core::notification::NoopNotifier::notify(&self, ratspeak_core::notification::NativeNotification)
+pub fn ratspeak_core::notification::NoopNotifier::withdraw(&self, i32)
 pub fn ratspeak_core::notification::NoopNotifier::withdraw_all(&self)
 pub fn ratspeak_core::default_display_name(&str) -> alloc::string::String
 pub fn ratspeak_core::hex_to_array16(&str) -> core::option::Option<[u8; 16]>

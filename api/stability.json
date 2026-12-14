@@ -24,8 +24,8 @@
       "tier": "application-internal",
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/ratspeak-core.txt",
-      "itemCount": 330,
-      "sha256": "b8b2ae2f4d466230817185b59e71dd43dc41a5eaa69eba7c470acf1e6cd8694f"
+      "itemCount": 336,
+      "sha256": "28c489ac01d4f01557a026760a049129bdada3ee9cc3e122dd50d175bf2db077"
     },
     {
       "name": "ratspeak-db",
@@ -42,8 +42,8 @@
       "tier": "application-internal",
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/ratspeak-runtime.txt",
-      "itemCount": 3237,
-      "sha256": "dca4235a4954396a01a4ad1770252f640e34c94daf324a0ba0631856eeb29a7d"
+      "itemCount": 3247,
+      "sha256": "a61a4015a14fe85fbf3dd00d0064e423b4bb1d3693f3f8c8f86e3b825d01d45e"
     },
     {
       "name": "ratspeak-tauri",
@@ -51,8 +51,8 @@
       "tier": "application-internal",
       "compatibility": "reviewed-snapshot",
       "snapshot": "api/snapshots/ratspeak-tauri.txt",
-      "itemCount": 1061,
-      "sha256": "4fc899ca7d7779d8024c7ad064959eb841c83174c4b743a25f599f386dfdda2f"
+      "itemCount": 1066,
+      "sha256": "8b1e4282115fc6d61ed09db071097c848ab903ce08079181bdf30aeee984c4f5"
     },
     {
       "name": "ratspeak",

@@ -820,6 +820,13 @@ pub const ratspeak_runtime::activity::MAX_STRING_FIELD_BYTES: usize
 pub trait ratspeak_runtime::activity::ActivityBatchSink: core::marker::Send + core::marker::Sync + 'static
 pub fn ratspeak_runtime::activity::ActivityBatchSink::try_publish(&self, &ratspeak_runtime::activity::ActivityBatchV1) -> core::result::Result<(), ratspeak_runtime::activity::ActivityPublishError>
 pub fn ratspeak_runtime::activity::ActivityBatchSink::try_publish_status(&self, &ratspeak_runtime::activity::ActivityStatusV1) -> core::result::Result<(), ratspeak_runtime::activity::ActivityPublishError>
+pub mod ratspeak_runtime::alert_sound
+pub enum ratspeak_runtime::alert_sound::AlertSound
+pub ratspeak_runtime::alert_sound::AlertSound::Default
+pub ratspeak_runtime::alert_sound::AlertSound::File(&'static str)
+pub ratspeak_runtime::alert_sound::AlertSound::Silent
+pub fn ratspeak_runtime::alert_sound::message_alert() -> bool
+pub fn ratspeak_runtime::alert_sound::notification_sound(bool) -> ratspeak_runtime::alert_sound::AlertSound
 pub mod ratspeak_runtime::announce
 pub enum ratspeak_runtime::announce::AnnounceAdmission
 pub ratspeak_runtime::announce::AnnounceAdmission::AlreadyQueued
@@ -2949,6 +2956,9 @@ pub fn ratspeak_runtime::voice::guard::radio_only_before_call(&ratspeak_runtime:
 pub mod ratspeak_runtime::voice::lora
 pub fn ratspeak_runtime::voice::lora::memo_mode(&ratspeak_runtime::state::AppState, &str) -> core::option::Option<u8>
 pub async fn ratspeak_runtime::voice::lora::radio_call<F: core::future::future::Future>(F) -> <F as core::future::future::Future>::Output
+pub mod ratspeak_runtime::voice::ring
+pub fn ratspeak_runtime::voice::ring::ring_from_page() -> bool
+pub fn ratspeak_runtime::voice::ring::silence_from_page()
 pub mod ratspeak_runtime::voice::route
 pub enum ratspeak_runtime::voice::route::AudioKind
 pub ratspeak_runtime::voice::route::AudioKind::Call
