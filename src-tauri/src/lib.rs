@@ -1480,6 +1480,8 @@ pub fn run() {
                 ratspeak_tauri::commands::voice_radio::voice_settings,
                 #[cfg(feature = "lxst-voice")] // This fork: Settings › Voice.
                 ratspeak_tauri::commands::voice_radio::set_voice_setting,
+                #[cfg(feature = "lxst-voice")] // This fork: the speaker or the earpiece on a phone.
+                ratspeak_tauri::commands::voice_radio::voice_audio_route,
                 #[cfg(feature = "lxst-voice")]
                 ratspeak_tauri::commands::voice::voice_memo_start,
                 ratspeak_tauri::commands::voice::voice_memo_format,

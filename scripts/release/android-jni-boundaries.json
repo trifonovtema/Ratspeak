@@ -118,7 +118,7 @@
       "name": "org.ratspeak.android.RatspeakVoiceAudio",
       "methods": [
         ["start", "(II)Z"],
-        ["startVoiceMemoPlayback", "(II)Z"],
+        ["startVoiceMemoPlaybackRoute", "(IILjava/lang/String;)Z"],
         ["playbackHeadFrames", "()J"],
         ["isActive", "()Z"],
         ["write", "([FI)I"],
@@ -139,10 +139,16 @@
       "name": "org.ratspeak.android.RatspeakVoiceMemoAudio",
       "methods": [
         ["startForSession", "(Landroid/content/Context;Ljava/lang/String;)I"],
-        ["startPlaybackForSession", "(Landroid/content/Context;Ljava/lang/String;)I"],
+        ["startPlaybackForSessionRoute", "(Landroid/content/Context;Ljava/lang/String;Ljava/lang/String;)I"],
         ["lastStartFailureCode", "()Ljava/lang/String;"],
         ["stopForSession", "(Landroid/content/Context;Ljava/lang/String;)Z"],
         ["stopPlaybackForSession", "(Landroid/content/Context;Ljava/lang/String;)Z"]
+      ]
+    },
+    {
+      "name": "org.ratspeak.android.RatspeakAudioRoute",
+      "methods": [
+        ["currentOutput", "(Landroid/content/Context;)Ljava/lang/String;"]
       ]
     }
   ]

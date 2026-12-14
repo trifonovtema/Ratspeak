@@ -20,6 +20,9 @@ object RatspeakVoiceAudio {
     private var trackChannels = 0
     private var trackEncoding = AudioFormat.ENCODING_INVALID
     private var trackUsage = AudioAttributes.USAGE_UNKNOWN
+    // This fork: a voice message may play as communication audio (at the
+    // ear), so "is a voice message" no longer follows from USAGE_MEDIA.
+    private var trackMemo = false
     private var trackStarted = false
     private var trackSubmittedFrames = 0L
     private var voiceMemoStartupFrames = 0
@@ -36,16 +39,42 @@ object RatspeakVoiceAudio {
 
     @JvmStatic
     fun start(sampleRate: Int, channels: Int): Boolean {
-        return startWithUsage(sampleRate, channels, AudioAttributes.USAGE_VOICE_COMMUNICATION)
+        return startWithUsage(sampleRate, channels, AudioAttributes.USAGE_VOICE_COMMUNICATION, memo = false)
     }
 
     /** Finite voice-message playback uses the media route, not the call route. */
     @JvmStatic
     fun startVoiceMemoPlayback(sampleRate: Int, channels: Int): Boolean {
-        return startWithUsage(sampleRate, channels, AudioAttributes.USAGE_MEDIA)
+        return startVoiceMemoPlaybackRoute(sampleRate, channels, "media")
     }
 
-    private fun startWithUsage(sampleRate: Int, channels: Int, usage: Int): Boolean {
+    /**
+     * This fork: "media" as above; "earpiece" and "speaker" play on the
+     * communication route RatspeakVoiceMemoAudio chose
+     * (crates/ratspeak-runtime/src/voice/route.rs).
+     */
+    @JvmStatic
+    fun startVoiceMemoPlaybackRoute(sampleRate: Int, channels: Int, route: String): Boolean {
+        val usage = if (route == "media") {
+            AudioAttributes.USAGE_MEDIA
+        } else {
+            AudioAttributes.USAGE_VOICE_COMMUNICATION
+        }
+        return startWithUsage(sampleRate, channels, usage, memo = true)
+    }
+
+    /** This fork: the AudioDeviceInfo type the track plays on now, or -1. */
+    @JvmStatic
+    fun routedDeviceType(): Int = synchronized(lock) {
+        val active = track ?: return@synchronized -1
+        try {
+            active.routedDevice?.type ?: -1
+        } catch (_: Throwable) {
+            -1
+        }
+    }
+
+    private fun startWithUsage(sampleRate: Int, channels: Int, usage: Int, memo: Boolean): Boolean {
         val safeSampleRate = sampleRate.coerceIn(8_000, 48_000)
         val safeChannels = channels.coerceIn(1, 2)
         synchronized(lock) {
@@ -55,7 +84,8 @@ object RatspeakVoiceAudio {
                 existing.state == AudioTrack.STATE_INITIALIZED &&
                 trackSampleRate == safeSampleRate &&
                 trackChannels == safeChannels &&
-                trackUsage == usage
+                trackUsage == usage &&
+                trackMemo == memo
             ) {
                 return try {
                     if (trackStarted && existing.playState != AudioTrack.PLAYSTATE_PLAYING) {
@@ -77,7 +107,7 @@ object RatspeakVoiceAudio {
                 AudioFormat.CHANNEL_OUT_STEREO
             }
             val errors = ArrayList<String>(2)
-            val encodings = if (usage == AudioAttributes.USAGE_MEDIA) {
+            val encodings = if (memo) {
                 // Finite memos favor the universally supported integer path.
                 // Calls retain float-first output and its existing latency path.
                 intArrayOf(AudioFormat.ENCODING_PCM_16BIT, AudioFormat.ENCODING_PCM_FLOAT)
@@ -102,9 +132,10 @@ object RatspeakVoiceAudio {
                     trackChannels = safeChannels
                     trackEncoding = encoding
                     trackUsage = usage
+                    trackMemo = memo
                     trackStarted = false
                     trackSubmittedFrames = 0L
-                    voiceMemoStartupFrames = if (usage == AudioAttributes.USAGE_MEDIA) {
+                    voiceMemoStartupFrames = if (memo) {
                         startupFrames
                     } else {
                         0
@@ -120,6 +151,7 @@ object RatspeakVoiceAudio {
                     trackChannels = 0
                     trackEncoding = AudioFormat.ENCODING_INVALID
                     trackUsage = AudioAttributes.USAGE_UNKNOWN
+                    trackMemo = false
                     trackStarted = false
                 }
             }
@@ -136,8 +168,8 @@ object RatspeakVoiceAudio {
             if (count == 0) return 0
             return try {
                 val starting = !trackStarted
-                val memoPriming = trackUsage == AudioAttributes.USAGE_MEDIA && starting
-                val memoAwaitingClock = trackUsage == AudioAttributes.USAGE_MEDIA &&
+                val memoPriming = trackMemo && starting
+                val memoAwaitingClock = trackMemo &&
                     trackStarted &&
                     (active.playbackHeadPosition.toLong() and 0xffff_ffffL) == 0L
                 val writeMode = if ((starting && !memoPriming) || memoAwaitingClock) {
@@ -189,13 +221,13 @@ object RatspeakVoiceAudio {
     /** Exact native startup requirement used by the finite Rust memo feeder. */
     @JvmStatic
     fun voiceMemoStartupPrimeFrames(): Long = synchronized(lock) {
-        if (trackUsage != AudioAttributes.USAGE_MEDIA) return@synchronized 0L
+        if (!trackMemo) return@synchronized 0L
         voiceMemoStartupFrames.coerceAtLeast(1).toLong()
     }
 
     @JvmStatic
     fun voiceMemoPlaybackStarted(): Boolean = synchronized(lock) {
-        trackUsage == AudioAttributes.USAGE_MEDIA &&
+        trackMemo &&
             trackStarted &&
             track?.playState == AudioTrack.PLAYSTATE_PLAYING
     }
@@ -211,7 +243,7 @@ object RatspeakVoiceAudio {
         val active = track ?: return@synchronized false
         if (
             active.state != AudioTrack.STATE_INITIALIZED ||
-            trackUsage != AudioAttributes.USAGE_MEDIA ||
+            !trackMemo ||
             trackSubmittedFrames <= 0L
         ) {
             return@synchronized false
@@ -353,7 +385,7 @@ object RatspeakVoiceAudio {
     private fun maybeStartAfterWrite(active: AudioTrack) {
         if (trackStarted || trackSubmittedFrames <= 0L) return
         if (
-            trackUsage == AudioAttributes.USAGE_MEDIA &&
+            trackMemo &&
             trackSubmittedFrames < voiceMemoStartupFrames.coerceAtLeast(1).toLong()
         ) {
             return
@@ -390,6 +422,7 @@ object RatspeakVoiceAudio {
         trackChannels = 0
         trackEncoding = AudioFormat.ENCODING_INVALID
         trackUsage = AudioAttributes.USAGE_UNKNOWN
+        trackMemo = false
         trackStarted = false
         trackSubmittedFrames = 0L
         voiceMemoStartupFrames = 0

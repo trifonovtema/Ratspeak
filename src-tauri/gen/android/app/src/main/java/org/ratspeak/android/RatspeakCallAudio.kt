@@ -3,14 +3,12 @@ package org.ratspeak.android
 import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
-import android.media.AudioDeviceInfo
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
-import androidx.annotation.RequiresApi
 
 /** Process-owned route/focus state for an established LXST call. */
 object RatspeakCallAudio {
@@ -22,6 +20,14 @@ object RatspeakCallAudio {
     private var proximityWakeLock: PowerManager.WakeLock? = null
     private var active = false
     private var route = "earpiece"
+    // This fork: "speaker_forced" (the user switched to the speaker while a
+    // headset was connected) goes past the headset until a headset is
+    // connected again. The page re-sends its route every few seconds: only a
+    // different request changes it (RatspeakAudioRoute,
+    // crates/ratspeak-runtime/src/voice/route.rs).
+    private var forceSpeaker = false
+    private var lastRequest = "earpiece"
+    private var deviceWatch: RatspeakAudioRoute.DeviceWatch? = null
     private var ownerToken: String? = null
     private var captureOwnerToken: String? = null
     private var captureDemotionRetryToken: String? = null
@@ -79,12 +85,14 @@ object RatspeakCallAudio {
         val application = context.applicationContext
         val manager = application.getSystemService(AudioManager::class.java)
             ?: return false
-        val requestedRoute = if (initialRoute.equals("speaker", ignoreCase = true)) "speaker" else "earpiece"
+        val requestedRoute = routeOf(initialRoute)
         val preferEarpiece = requestedRoute != "speaker"
         if (!requestFocus(manager)) {
             rollbackStart(manager)
             return false
         }
+        forceSpeaker = isForced(initialRoute)
+        lastRequest = initialRoute
         if (!configureRoute(manager, preferEarpiece)) {
             rollbackStart(manager)
             return false
@@ -98,7 +106,25 @@ object RatspeakCallAudio {
         route = requestedRoute
         ownerToken = sessionToken
         active = true
+        watchDevices(manager)
         return true
+    }
+
+    /** This fork: a headset coming or going re-routes the call at once. */
+    private fun watchDevices(manager: AudioManager) {
+        deviceWatch?.stop()
+        deviceWatch = RatspeakAudioRoute.DeviceWatch(manager) { headsetAdded ->
+            synchronized(lock) {
+                if (!active) return@synchronized
+                if (headsetAdded) forceSpeaker = false
+                configureRoute(manager, route != "speaker")
+            }
+        }.also { it.start() }
+    }
+
+    private fun stopWatchingDevices() {
+        deviceWatch?.stop()
+        deviceWatch = null
     }
 
     /** Promote the exact established session before Rust opens microphone capture. */
@@ -207,6 +233,8 @@ object RatspeakCallAudio {
         }
         active = false
         ownerToken = null
+        forceSpeaker = false
+        stopWatchingDevices()
         releaseProximity(waitForNoProximity)
         val manager = application.getSystemService(AudioManager::class.java)
         if (manager != null) {
@@ -267,11 +295,20 @@ object RatspeakCallAudio {
         }, 2_000L)
     }
 
+    private fun routeOf(role: String): String =
+        if (role.equals("speaker", ignoreCase = true) || isForced(role)) "speaker" else "earpiece"
+
+    private fun isForced(role: String): Boolean = role.equals("speaker_forced", ignoreCase = true)
+
     private fun updateRouteLocked(context: Context, requestedRole: String): Boolean {
         if (!active || ownerToken == null) return false
         val manager = context.getSystemService(AudioManager::class.java) ?: return false
-        val nextRoute = if (requestedRole.equals("speaker", ignoreCase = true)) "speaker" else "earpiece"
+        val nextRoute = routeOf(requestedRole)
         val preferEarpiece = nextRoute != "speaker"
+        if (requestedRole != lastRequest) {
+            forceSpeaker = isForced(requestedRole)
+            lastRequest = requestedRole
+        }
         if (!configureRoute(manager, preferEarpiece)) return false
         syncProximity(context, preferEarpiece)
         route = nextRoute
@@ -303,32 +340,15 @@ object RatspeakCallAudio {
         return result == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
-    private fun configureRoute(manager: AudioManager, preferEarpiece: Boolean): Boolean {
-        return try {
-            manager.mode = AudioManager.MODE_IN_COMMUNICATION
-            @Suppress("DEPRECATION")
-            manager.isSpeakerphoneOn = !preferEarpiece
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return true
-            val selected = selectDevice(manager, preferEarpiece)
-            if (selected == null) {
-                manager.clearCommunicationDevice()
-                return true
-            }
-            val current = manager.communicationDevice
-            if (current != null && current.type != selected.type) manager.clearCommunicationDevice()
-            if (!manager.setCommunicationDevice(selected)) {
-                @Suppress("DEPRECATION")
-                manager.isSpeakerphoneOn = !preferEarpiece
-            }
-            true
-        } catch (_: Throwable) {
-            false
-        }
-    }
+    // This fork: headsets first unless the speaker is forced (RatspeakAudioRoute).
+    private fun configureRoute(manager: AudioManager, preferEarpiece: Boolean): Boolean =
+        RatspeakAudioRoute.applyCommunicationRoute(manager, preferEarpiece, forceSpeaker)
 
     private fun rollbackStart(manager: AudioManager) {
         active = false
         ownerToken = null
+        forceSpeaker = false
+        stopWatchingDevices()
         releaseProximity(false)
         @Suppress("DEPRECATION")
         try { manager.isSpeakerphoneOn = false } catch (_: Throwable) {}
@@ -345,32 +365,6 @@ object RatspeakCallAudio {
             try { manager.abandonAudioFocus(focusListener) } catch (_: Throwable) {}
         }
         focusRequest = null
-    }
-
-    @RequiresApi(Build.VERSION_CODES.S)
-    private fun selectDevice(manager: AudioManager, preferEarpiece: Boolean): AudioDeviceInfo? {
-        val devices = try { manager.availableCommunicationDevices } catch (_: Throwable) { return null }
-        if (!preferEarpiece) {
-            devices.firstOrNull { it.isSink && it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                ?.let { return it }
-        }
-        devices.firstOrNull { device ->
-            device.isSink && when (device.type) {
-                AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-                AudioDeviceInfo.TYPE_BLE_HEADSET,
-                AudioDeviceInfo.TYPE_USB_HEADSET,
-                AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> true
-                else -> false
-            }
-        }?.let { return it }
-        val builtIn = if (preferEarpiece) {
-            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE
-        } else {
-            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        }
-        return devices.firstOrNull { it.isSink && it.type == builtIn }
-            ?: devices.firstOrNull { it.isSink && it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     }
 
     private fun syncProximity(context: Context, preferEarpiece: Boolean) {
