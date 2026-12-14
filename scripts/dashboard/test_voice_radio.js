@@ -216,8 +216,16 @@ function strip() {
     var diag = main.querySelector('.lxst-radio-diag');
     assert.strictEqual(diag.textContent, 'Tx 12 · Rx 30 · Drop 1 · Gaps 2 · Buf 0.8/1.0 s');
     assert(!diag.hidden);
+    var codecEl = p.meta.querySelector('.lxst-radio-codec');
+    assert.strictEqual(codecEl.textContent, 'Codec2 700C · push-to-talk');
+    // Settings › Voice made this end send another mode or longer packets.
+    radio.noteUpdate({ type: 'radio_stats', link_id: link, sending: 'Codec2 1300 · 800 ms', tx_frames: 12, tx_packets: 12, rx_frames: 30, rx_dropped: 1, gaps: 2, buffered_ms: 800, prebuffer_ms: 1200 });
+    radio.decorate(p.surface, controls, call);
+    assert.strictEqual(codecEl.textContent, 'Codec2 1300 · 800 ms · push-to-talk');
+    assert.strictEqual(diag.textContent, 'Tx 12 · Rx 30 · Drop 1 · Gaps 2 · Buf 0.8/1.2 s');
     radio.decorate(p.surface, controls, { link_id: '44'.repeat(16), status: 'established', profile: 'bandwidth_ultra_low', push_to_talk: true });
     assert(diag.hidden, 'another call\'s counters');
+    assert.strictEqual(codecEl.textContent, 'Codec2 700C · push-to-talk', 'and not its codec');
     radio.decorate(p.surface, controls, call);
 
     // Our press counts down its 10 seconds.

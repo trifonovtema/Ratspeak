@@ -279,13 +279,15 @@
         var meta = surface.querySelector('.lxst-call-strip-meta');
         if (!meta) return;
         var label = _label(call);
+        var stats = _stats && call && _stats.link_id === call.link_id && label ? _stats : null;
+        // What this end sends, when Settings › Voice changed it (voice/settings.rs).
+        if (stats && stats.sending) label = stats.sending + (call.push_to_talk ? ' · push-to-talk' : '');
         var codec = _child(meta, 'lxst-radio-codec');
         codec.textContent = label;
         codec.hidden = !label;
         surface.classList.toggle('is-radio', !!label);
         var main = meta.parentNode || meta;
         var diag = _child(main, 'lxst-radio-diag');
-        var stats = _stats && call && _stats.link_id === call.link_id && label ? _stats : null;
         diag.textContent = diagText(stats);
         diag.title = DIAG_TITLE;
         diag.hidden = !stats;

@@ -1,6 +1,7 @@
-//! This fork: Radio call, a call over LoRa as Codec2 700C push-to-talk, and
-//! the voice message format chosen with a long press on the record button
-//! (`ratspeak_runtime::voice::lora`).
+//! This fork: Radio call, a call over LoRa as Codec2 push-to-talk, and
+//! Settings › Voice: the voice message format (also chosen with a long press
+//! on the record button), the Calls codec and what a Radio call sends
+//! (`ratspeak_runtime::voice::lora`, `ratspeak_runtime::voice::settings`).
 
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use crate::commands::voice::{VoiceCallArgs, voice_call};
 use crate::db;
 use crate::error::{AppError, AppResult};
 use crate::state::AppState;
-use crate::voice::lora::{MEMO_FORMAT_SETTING, MemoFormatChoice};
+use crate::voice::settings;
 
 /// Calls like `voice_call`, starting as Codec2 700C push-to-talk: the
 /// callee follows, and the call never adapts up to Opus.
@@ -24,39 +25,34 @@ pub async fn voice_radio_call(
     crate::voice::lora::radio_call(voice_call(state, args)).await
 }
 
-/// The voice message format chosen on the record button: `opus` (the
-/// default), `c2` or `auto`. `voice_memo_format` gives what it picks for a
-/// contact.
+/// Settings › Voice: `{memo, call, radio, radio_packet_ms}`. `memo` is the
+/// voice message format the record button's menu shows too: `opus` (the
+/// default), `auto`, `c2` (700C) or `c2_1200` to `c2_3200`;
+/// `voice_memo_format` gives what it picks for a contact.
 #[tauri::command]
-pub async fn voice_memo_format_choice(state: State<'_, Arc<AppState>>) -> AppResult<Value> {
-    let stored = db::spawn_db(state.db.clone(), |pool| {
-        db::get_setting(&pool, MEMO_FORMAT_SETTING)
-    })
-    .await
-    .map_err(|_| AppError::internal("Voice message format unavailable"))?;
-    let choice = stored
-        .and_then(|value| MemoFormatChoice::parse(&value))
-        .unwrap_or_default();
-    Ok(json!({ "choice": choice.key() }))
+pub async fn voice_settings(state: State<'_, Arc<AppState>>) -> AppResult<Value> {
+    db::spawn_db(state.db.clone(), |pool| settings::load(&pool).to_json())
+        .await
+        .map_err(|_| AppError::internal("Voice settings unavailable"))
 }
 
 #[derive(Deserialize)]
-pub struct SetVoiceMemoFormatChoiceArgs {
-    pub choice: String,
+pub struct SetVoiceSettingArgs {
+    /// `memo`, `call`, `radio` or `radio_packet_ms`.
+    pub name: String,
+    pub value: String,
 }
 
+/// Stores one Voice setting and answers with all four.
 #[tauri::command]
-pub async fn set_voice_memo_format_choice(
+pub async fn set_voice_setting(
     state: State<'_, Arc<AppState>>,
-    args: SetVoiceMemoFormatChoiceArgs,
+    args: SetVoiceSettingArgs,
 ) -> AppResult<Value> {
-    let choice = MemoFormatChoice::parse(&args.choice)
-        .ok_or_else(|| AppError::bad_request("Unknown voice message format"))?;
     db::spawn_db(state.db.clone(), move |pool| {
-        db::try_set_setting(&pool, MEMO_FORMAT_SETTING, choice.key())
+        settings::store(&pool, &args.name, &args.value).map(|_| settings::load(&pool).to_json())
     })
     .await
-    .map_err(|_| AppError::internal("Voice message format unavailable"))?
-    .map_err(AppError::internal)?;
-    Ok(json!({ "choice": choice.key() }))
+    .map_err(|_| AppError::internal("Voice settings unavailable"))?
+    .map_err(AppError::bad_request)
 }

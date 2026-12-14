@@ -58,8 +58,11 @@ delays or loses (the caller then sent and heard nothing, while Wi-Fi
 worked); a hang-up repeats its LINKCLOSE at +1 s and +2.5 s, so the peer
 hears it over a lossy radio, on a direct link and through relays alike
 (each copy is encrypted afresh, so a relay that forwarded one does not drop
-the next as a duplicate); and a call ended from the other side says
-whether the peer hung up or the Link was lost. Its pin is rsLXST's
+the next as a duplicate); a call ended from the other side says
+whether the peer hung up or the Link was lost; and Codec2 1200, 1300, 1400
+and 2400 encode and decode, a call plays every Codec2 mode it receives, and
+a Codec2 call can send another mode or longer packets
+(`SetCodec2Transmit`, for [Settings › Voice](#settings--voice)). Its pin is rsLXST's
 `repository` and `commit` in `release/dependency-set.json` and
 `RATSPEAK_RSLXST_REF` in both workflows; it is kept up with upstream like
 rsReticulum's (see [Keeping up with upstream](#keeping-up-with-upstream)).
@@ -125,7 +128,7 @@ ratspeak/
 | Board firmware | a LoRa radio's detail names the firmware of the board it talks to: `1.86-tema.1` for ours, `1.86` for others; needs our rsReticulum fork; see [Board firmware version](#board-firmware-version) | `crates/ratspeak-runtime/src/state.rs`, `dashboard/static/js/network_view.js`, `../rsReticulum` branch `ratspeak-fork` |
 | Version | the app calls itself `1.1.1-tema.1` (upstream's version plus ours) in Settings > About, and Android shows it too; see [Version](#version) | `fork/VERSION`, `fork/version.sh` |
 | About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
-| Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; a call ended from the other side says "Peer hung up" or "Connection lost" (needs our rsLXST fork, which also fixes a radio caller that sent and heard nothing); Codec2 calls buffer a second of speech; voice messages are Opus by default, and a long press on the microphone picks Codec2 700C or Auto (700C over a radio); see [Voice over LoRa](#voice-over-lora) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js` |
+| Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; a call ended from the other side says "Peer hung up" or "Connection lost" (needs our rsLXST fork, which also fixes a radio caller that sent and heard nothing); Codec2 calls buffer a second of speech or more; Settings › Voice picks the codec of voice messages (Opus by default, Auto, or Codec2 700C to 3200, also from a long press on the microphone), of Calls (Opus, Codec2 3200 or 1600) and of Radio calls (Codec2 700C, 1200 or 1300, 400 ms to 1.2 s a packet); see [Voice over LoRa](#voice-over-lora) and [Settings › Voice](#settings--voice) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-runtime/src/voice/settings.rs`, `crates/ratspeak-runtime/src/voice_memo/compact.rs`, `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js`, `dashboard/static/js/voice_settings.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -390,8 +393,10 @@ About 3.9 kbit/s: text and voice messages get through; Opus calls
 What the fork changes:
 
 - **Radio call.** Wherever a call starts (the chat header, a person's
-  sheet and page) there are two buttons: Call, as upstream (Opus, adapting to the link),
-  and Radio call: Codec2 700C (700 bit/s, 400 ms packets), push-to-talk,
+  sheet and page) there are two buttons: Call, as upstream (Opus, adapting to the link;
+  Settings › Voice can make it Codec2 3200 or 1600),
+  and Radio call: Codec2 700C (700 bit/s, 400 ms packets; Settings › Voice
+  can make it send 1200 or 1300, or longer packets), push-to-talk,
   and never adapting up to Opus on that link. Nothing switches by
   itself. The callee follows the caller's codec; its incoming-call sheet
   says "Incoming radio call", and the call strip "Codec2 700C ·
@@ -414,45 +419,49 @@ What the fork changes:
   turns red and says "Both talking — release" (with an error haptic and
   an announcement), so one of the two lets go.
 - **Playout buffer.** A Codec2 talk spurt plays once 1 s of speech has
-  arrived (or 1 s after its first packet), then each packet goes to the
+  arrived (or 1 s after its first packet; with packets over 667 ms,
+  one and a half packets: 1.2 s for 800 ms packets, 1.8 s for 1.2 s ones),
+  then each packet goes to the
   speaker just before the last one ends. A buffer that runs dry waits the
   full second again (or a second of speech) before playing on, by design:
   a radio that fell behind once tends to stay behind for the spurt, and
-  one longer pause beats a gap at every packet. It holds at most 3 s; a
+  one longer pause beats a gap at every packet. It holds at most three
+  times that wait (3 s for 400 ms packets); a
   peer sending faster than real time (a Radio call over TCP) loses its
   oldest speech, counted in "Drop". It tells Codec2 frames (200-400 ms)
   from Opus frames (at most 120 ms) by their length; Opus keeps its
   120 ms. It sits in front of the speaker on every platform
   (CPAL on macOS and iOS, the AudioTrack on Android):
   `voice/lora/playout.rs`, `CODEC2_PLAYOUT_PREBUFFER_MS`.
+  A frame is a whole packet, so a longer packet is one longer frame.
 - **Diagnostics.** An established Codec2 call shows, every 1.5 s,
   "Tx 24 · Rx 31 · Drop 0 · Gaps 1 · Buf 0.6/1.0 s": frames sent and
   received, received frames dropped (no room at the speaker, or past the
   3 s buffer), times playback ran dry while the peer talked, and speech
-  buffered against the 1 s target: `voice_call_update` of type
-  `radio_stats`. The counters go to the debug log on each refresh and to
+  buffered against the target: `voice_call_update` of type
+  `radio_stats`. Its `sending` ("Codec2 1300 · 800 ms") is what a Radio
+  call sends when Settings › Voice changed it; the call strip then shows
+  that instead of "Codec2 700C". The counters go to the debug log on each refresh and to
   the info log when the call ends ("LXST call counters at the end").
 - **Voice message format.** Opus by default, as upstream (which still
   picks 700C for an app that takes no compression). To change it, hold
   the microphone button for half a second (or right-click it, or press
-  the context menu key or Shift+F10 on it): a menu offers Opus, Codec2
-  700C (always LXMF's compact 700C) and Auto (700C when the path to the
-  contact goes over a radio: the interface of its known path, or with no
-  path yet a device whose only running interfaces are radios; otherwise
-  Opus), the current one checked. Picking only remembers the format; a
-  toast says what it means (for Auto, what it picks for this contact
-  now). A long press never records: a short press records when it is
-  released, and Enter or Space records at once. While the format is not
-  Opus, a small badge on the microphone says "700C" or "A" and its name
-  says the format. Its tooltip and screen-reader description say how to
-  change it, for Opus too. The app decides again
-  when recording starts. A 700C message is at most 15 s
-  (`voice_memo/compact.rs`): the timer counts to 0:15 and the recording
-  stops there for review, with a toast saying why. Settings key
-  `fork_voice_memo_format` (`opus`, the default, `c2`, `auto`); commands
-  `voice_memo_format_choice`, `set_voice_memo_format_choice`;
-  `voice_memos.js` hands its pointer press to
-  `RS.voiceMemoFormat.press` (a line marked "This fork").
+  the context menu key or Shift+F10 on it), or open Settings › Voice: the
+  same list, the same stored value (a change in one shows in the other at
+  once), each with a line on what it is for. Auto is 700C when the path to
+  the contact goes over a radio (the interface of its known path, or with
+  no path yet a device whose only running interfaces are radios),
+  otherwise Opus. Picking only remembers the format; a toast says what it
+  means (for Auto, what it picks for this contact now). A long press never
+  records: a short press records when it is released, and Enter or Space
+  records at once. While the format is not Opus, a small badge on the
+  microphone says "A", "700C", "1200" … "3200", and its name says the
+  format. Its tooltip and screen-reader description say how to change it,
+  for Opus too. The app decides again when recording starts. A 700C
+  message is at most 15 s (as upstream's compact format), the other
+  Codec2 ones a minute (`voice_memo/compact.rs`): the timer stops there
+  for review, with a toast saying why. `voice_memos.js` hands its pointer
+  press to `RS.voiceMemoFormat.press` (a line marked "This fork").
 
 A 700C packet carries 400 ms of speech in about 116 bytes with
 Reticulum's link encryption. Its time on air, with one talker sending
@@ -469,6 +478,61 @@ of the channel, before CSMA waits and Reticulum's own traffic; two talking
 at once (full duplex) would need 140% and collide. Codec2 1600 and 3200
 send bigger packets more often and need more than the whole channel; the
 codec stays at 700C for the call.
+
+#### Settings › Voice
+
+A section of Settings (after Notifications), in Russian when the system
+language is Russian, otherwise English (the app has no translations of
+its own). Each row shows its choice and, under its name, what that choice
+is for; its menu has a line on each choice.
+
+| Setting | Choices | Default | In code and on the wire |
+|---|---|---|---|
+| Voice messages | Auto, Opus, Codec2 700C, 1200, 1300, 1600, 2400, 3200 | Opus | LXMF audio field, standard modes: 700C `0x03`, 1200 `0x04`, 1300 `0x05`, 1600 `0x07`, 2400 `0x08`, 3200 `0x09`, Opus `0x10`; headerless native Codec2 frames, as Sideband sends |
+| Calls | Opus, Codec2 3200, Codec2 1600 | Opus | the profile a Call starts with: upstream's Opus (`QualityHigh`, adapting), LXST's `BandwidthLow` (3200, 200 ms packets) or `BandwidthVeryLow` (1600, 320 ms) |
+| Radio calls | Codec2 700C, 1200, 1300 | 700C | profile `BandwidthUltraLow` as before; LXST packets keep their Codec2 mode header: 700C `0x00`, 1200 `0x01`, 1300 `0x02` |
+| Sound per radio packet | 400 ms, 800 ms, 1.2 s | 400 ms | the native frames in one LXST packet: 10, 20 or 30 at 40 ms each |
+
+Settings keys `fork_voice_memo_format` (`auto`, `opus`, `c2` = 700C as
+tema.3 stored it, `c2_1200` … `c2_3200`), `fork_voice_call_codec`
+(`opus`, `c2_3200`, `c2_1600`), `fork_voice_radio_codec` (`c2_700c`,
+`c2_1200`, `c2_1300`) and `fork_voice_radio_packet_ms` (`400`, `800`,
+`1200`); an unknown value reads as the default. Commands `voice_settings`
+and `set_voice_setting { name, value }` (`name`: `memo`, `call`, `radio`,
+`radio_packet_ms`), both answering with all four.
+
+Who plays what:
+
+- **Voice messages.** Tema Ratspeak tema.4 plays every mode from 700C to
+  3200 (and 1400). Sideband plays 700C to 3200. Upstream Ratspeak and
+  tema.3 play only 700C and Opus; 1200 to 3200 show there as
+  "Unsupported audio".
+- **Calls.** Every LXST client negotiates 3200 and 1600: the callee
+  follows the caller's profile. The choice applies to calls this device
+  starts. A Codec2 Call is push-to-talk and never adapts up to Opus, as
+  upstream does for every Codec2 profile (`ptt.rs`); an Opus Call adapts
+  as before.
+- **Radio calls.** The callee follows ULBW as before, so any peer
+  connects; each end sends what its own settings say, and the receiver
+  plays whatever mode and packet length arrive (rsLXST reads the mode
+  from each packet's header and decodes every whole frame). 700C at
+  400 ms is tema.3's packet byte for byte. 700C in 800 ms or 1.2 s
+  packets plays on tema.3, upstream Ratspeak and Python LXST. 1200 and
+  1300 play on tema.4 and later and on Python LXST; tema.3 and upstream
+  Ratspeak report each packet as an unsupported Codec2 mode (a call error
+  toast) and play nothing, without crashing or playing noise: the Settings
+  line says "Tema Ratspeak only".
+- Settings › Voice reads the Radio call settings when the call's audio
+  starts; a change takes effect on the next call.
+- Push-to-talk sends whole packets only: what is still in an unfinished
+  packet when the button is let go is not sent (up to 0.4, 0.8 or 1.2 s).
+  The Settings line says to let go a moment after the last word.
+
+Not offered, because the stack cannot carry them: Codec2 450 (the Codec2
+port in rsLXST has no 450, C codec2 1.1 and later dropped it, and no LXMF
+client plays it) and a Codec2 2400 Call (LXST has no 2400 profile, so the
+peer could not negotiate it). Several frames per packet in the LXST
+sense, firmware CSMA and radio presets are out of scope.
 
 Hardware test plan (two boards, Mac and iPhone, each on its own board):
 
@@ -493,10 +557,9 @@ Open items:
   3784-3800): at 70% airtime a talker's board backs off further and
   further, so packets queue up during a long press. Needs measuring
   (test 4), maybe a voice exception in the firmware.
-- Two 700C frames per packet would halve the per-packet overhead (one
-  header and MAC for 800 ms of speech); rsLXST sends one frame per packet
-  (`LxstMediaEgress::PYTHON_COMPATIBLE` in `rsLXST/crates/lxst-rns`), so it
-  needs an rsLXST change, and the other end must accept it.
+- 800 ms or 1.2 s of 700C per packet (Settings › Voice) halves or
+  thirds the per-packet overhead (one header and MAC for the packet);
+  airtime and loss are unmeasured on the boards.
 - On Apple, Bluetooth to the board writes 20 bytes at a time, each
   acknowledged (`ble_write_chunk_size` and `ble_write_type` in
   `rsReticulum/crates/rns-interface/src/ble_rnode.rs`): six round trips

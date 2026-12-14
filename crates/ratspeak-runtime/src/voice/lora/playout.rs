@@ -18,7 +18,12 @@
 //! radio that fell behind once tends to stay behind for the rest of the
 //! spurt, and one longer wait beats a gap at every packet.
 //!
-//! The buffer holds at most [`PLAYOUT_MAX_MS`]: a peer sending faster than
+//! Longer packets (a Radio call of 800 ms or 1.2 s, Settings › Voice) arrive
+//! further apart, so the wait grows with them: one and a half of the longest
+//! packet heard in the call, when that is over a second (1.2 s for 800 ms
+//! packets, 1.8 s for 1.2 s ones).
+//!
+//! The buffer holds at most three times that wait: a peer sending faster than
 //! real time (a Radio call over TCP, a backlog flushed at once) drops its
 //! oldest speech, counted with the speaker's own drops, rather than growing
 //! memory and delay without end.
@@ -43,8 +48,8 @@ const HANDOFF_LEAD: Duration = Duration::from_millis(100);
 /// A packet this soon after the buffer ran dry belongs to the same talk
 /// spurt: the speaker went quiet mid-sentence.
 const SPURT_BREAK: Duration = Duration::from_millis(1_500);
-/// The most speech held: three times what a spurt waits for.
-pub(super) const PLAYOUT_MAX_MS: u64 = 3 * CODEC2_PLAYOUT_PREBUFFER_MS;
+/// The most speech held, in waits: three times what a spurt waits for.
+const PLAYOUT_MAX_TARGETS: u32 = 3;
 /// Frames at least this long are Codec2 (200, 320 or 400 ms); Opus frames
 /// last at most 120 ms.
 const CODEC2_MIN_FRAME: Duration = Duration::from_millis(160);
@@ -53,6 +58,7 @@ const CODEC2_MIN_FRAME: Duration = Duration::from_millis(160);
 static GAPS: AtomicU64 = AtomicU64::new(0);
 static BUFFERED_MS: AtomicU64 = AtomicU64::new(0);
 static DROPPED: AtomicU64 = AtomicU64::new(0);
+static TARGET_MS: AtomicU64 = AtomicU64::new(CODEC2_PLAYOUT_PREBUFFER_MS);
 
 pub(super) fn gaps() -> u64 {
     GAPS.load(Ordering::Relaxed)
@@ -66,10 +72,16 @@ pub(super) fn dropped() -> u64 {
     DROPPED.load(Ordering::Relaxed)
 }
 
+/// The speech a talk spurt waits for now.
+pub(super) fn prebuffer_ms() -> u64 {
+    TARGET_MS.load(Ordering::Relaxed)
+}
+
 pub(super) fn reset_counters() {
     GAPS.store(0, Ordering::Relaxed);
     BUFFERED_MS.store(0, Ordering::Relaxed);
     DROPPED.store(0, Ordering::Relaxed);
+    TARGET_MS.store(CODEC2_PLAYOUT_PREBUFFER_MS, Ordering::Relaxed);
 }
 
 pub(super) struct Playout {
@@ -85,7 +97,7 @@ pub(super) struct Playout {
     dry_at: Option<Instant>,
     /// Times the speaker ran dry mid-spurt.
     gaps: u64,
-    /// Frames dropped, oldest first, beyond [`PLAYOUT_MAX_MS`].
+    /// Frames dropped, oldest first, beyond [`PLAYOUT_MAX_TARGETS`] waits.
     dropped: u64,
 }
 
@@ -106,9 +118,11 @@ impl Playout {
 
     pub(super) fn push(&mut self, frame: RawAudioFrame, now: Instant) {
         let length = duration(&frame, self.sample_rate);
+        // This fork's longer Radio call packets wait for more speech.
+        self.target = self.target.max(length * 3 / 2);
         self.queue.push_back((frame, length));
         self.queued += length;
-        while self.queued > Duration::from_millis(PLAYOUT_MAX_MS) {
+        while self.queued > self.target * PLAYOUT_MAX_TARGETS {
             let Some((_, oldest)) = self.queue.pop_front() else {
                 break;
             };
@@ -223,6 +237,7 @@ pub(in crate::voice) fn rebuffered(
             }
             let buffered_ms = playout.buffered(now()).as_millis() as u64;
             BUFFERED_MS.store(buffered_ms, Ordering::Relaxed);
+            TARGET_MS.store(playout.target.as_millis() as u64, Ordering::Relaxed);
             GAPS.fetch_add(playout.gaps - gaps, Ordering::Relaxed);
             DROPPED.fetch_add(playout.dropped - dropped, Ordering::Relaxed);
             (gaps, dropped) = (playout.gaps, playout.dropped);
@@ -336,6 +351,34 @@ mod tests {
         assert_eq!(playout.dropped, 13);
         assert_eq!(playout.release(t0).len(), 1);
         assert_eq!(playout.buffered(t0), ms(2_800));
+    }
+
+    #[test]
+    fn longer_radio_packets_wait_for_one_and_a_half_of_theirs() {
+        let t0 = Instant::now();
+        let mut playout = Playout::new(RATE);
+        // 1.2 s of Codec2 at 8 kHz.
+        let long = || RawAudioFrame::new(1, vec![0.1; 9_600]).unwrap();
+        playout.push(long(), t0);
+        assert_eq!(playout.target, ms(1_800));
+        assert!(playout.release(t0).is_empty(), "one packet is not enough");
+        assert_eq!(playout.wake_at(), Some(t0 + ms(1_800)));
+        playout.push(long(), t0 + ms(1_300));
+        assert_eq!(playout.release(t0 + ms(1_300)).len(), 1, "2.4 s held");
+        // At most three waits: four packets (4.8 s) fit, the fifth drops one.
+        for _ in 0..4 {
+            playout.push(long(), t0 + ms(1_400));
+        }
+        assert_eq!(playout.dropped, 1);
+        assert_eq!(playout.queued, ms(4_800));
+        // 800 ms packets: 1.2 s.
+        let mut playout = Playout::new(RATE);
+        playout.push(RawAudioFrame::new(1, vec![0.1; 6_400]).unwrap(), t0);
+        assert_eq!(playout.target, ms(1_200));
+        // 400 ms packets keep the second.
+        let mut playout = Playout::new(RATE);
+        playout.push(packet(), t0);
+        assert_eq!(playout.target, ms(1_000));
     }
 
     #[tokio::test(start_paused = true)]

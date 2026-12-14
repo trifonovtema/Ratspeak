@@ -1,16 +1,18 @@
 // This fork: the voice message format, chosen with a long press on the
-// record button (crates/ratspeak-runtime/src/voice/lora.rs, MemoFormatChoice).
+// record button or in Settings › Voice (voice_settings.js, one stored value;
+// crates/ratspeak-runtime/src/voice/settings.rs, MemoFormatChoice).
 //
-// Opus (the default) picks as upstream does. Codec2 700C always records
-// LXMF's compact Codec2 700C, small enough for LoRa. Auto records compact
-// when the path to the contact goes over a LoRa radio, otherwise Opus. The
-// choice is kept in the settings table.
+// Opus (the default) picks as upstream does. A Codec2 mode always records
+// that mode under its standard LXMF audio mode (700C to 3200), small enough
+// for LoRa. Auto records Codec2 700C when the path to the contact goes over
+// a LoRa radio, otherwise Opus.
 //
 // A press of the record button records on release; holding it half a
-// second, a right click, or the context menu key opens a menu of the three
+// second, a right click, or the context menu key opens a menu of the
 // formats instead, and never records. A badge on the button shows a format
-// other than Opus. Codec2 700C messages are at most 15 seconds: the
-// recorder's timer counts to 0:15 and stops there, and a toast says why.
+// other than Opus. Codec2 700C messages are at most 15 seconds, other
+// Codec2 ones a minute: the recorder's timer stops there, and a toast says
+// why.
 //
 // voice_memos.js hands its pointer press to press() and calls noteLimit()
 // when a recording reaches its limit, at its lines marked "This fork".
@@ -18,16 +20,38 @@
     'use strict';
     window.RS = window.RS || {};
 
-    var COMPACT = 0x03;
     var COMPACT_LIMIT_S = 15;
-    var CHOICES = ['opus', 'c2', 'auto'];
-    var NAMES = { opus: 'Opus', c2: 'Codec2 700C', auto: 'Auto' };
-    var BADGES = { c2: '700C', auto: 'A' };
-    var RECORD_LABEL = 'Record a voice message';
-    // Read after the name by screen readers; the button itself records.
-    var HOW_TO_CHANGE = 'Long press or press the menu key to change the format.';
+    var CODEC2_LIMIT_S = 60;
+    var BADGES = { auto: 'A', c2: '700C', c2_1200: '1200', c2_1300: '1300', c2_1600: '1600', c2_2400: '2400', c2_3200: '3200' };
+    // LXMF audio modes.
+    var MODE_NAMES = { 3: 'Codec2 700C', 4: 'Codec2 1200', 5: 'Codec2 1300', 6: 'Codec2 1400', 7: 'Codec2 1600', 8: 'Codec2 2400', 9: 'Codec2 3200', 16: 'Opus' };
+    var TEXT = {
+        en: {
+            record: 'Record a voice message',
+            howTo: 'Long press or press the menu key to change the format.',
+            tooltip: 'Long press or right-click to change the format.',
+            menu: 'Voice message format',
+            now: 'Now: ',
+            set: 'Voice messages: ',
+            forContact: '. For this contact now: ',
+            atMost: function(s) { return ', at most ' + (s >= 60 ? 'a minute' : s + ' seconds'); },
+            stopped: function(s, name) { return 'Stopped at ' + s + ' seconds, the most a ' + name + ' voice message holds.'; },
+            failed: 'Could not change the voice message format'
+        },
+        ru: {
+            record: 'Записать голосовое сообщение',
+            howTo: 'Долгое нажатие или клавиша меню меняет формат.',
+            tooltip: 'Долгое нажатие или правый щелчок меняет формат.',
+            menu: 'Формат голосового сообщения',
+            now: 'Сейчас: ',
+            set: 'Голосовые сообщения: ',
+            forContact: '. Для этого контакта сейчас: ',
+            atMost: function(s) { return ', до ' + (s >= 60 ? 'минуты' : s + ' секунд'); },
+            stopped: function(s, name) { return 'Остановлено на ' + s + ' секундах: длиннее сообщение ' + name + ' не бывает.'; },
+            failed: 'Не удалось изменить формат голосового сообщения'
+        }
+    };
 
-    var _choice = 'opus';
     var _resolved = null;   // audio_mode picked for _resolvedFor
     var _resolvedFor = null;
     var _resolving = null;
@@ -36,39 +60,54 @@
     var _menu = null;
     var _press = null;
 
+    function _settings() { return window.RS.voiceSettings; }
+    function _t() { return TEXT[_settings() && _settings().language() === 'ru' ? 'ru' : 'en']; }
+    function _choice() { return _settings() ? _settings().get('memo') : 'opus'; }
+    function _choices() { return _settings() ? _settings().choices('memo') : []; }
+    function _name(choice) {
+        var found = _settings() && _settings().choice('memo', choice);
+        return found ? found.name : choice;
+    }
     function _gestures() { return (window.RS && RS.gestures) || {}; }
     function _holdMs() { return _gestures().LONG_PRESS_SEND_MS || 500; }
     function _slopPx() { return _gestures().LONG_PRESS_MOVE_CANCEL_PX || 20; }
     function _contact() { return typeof lxmfActiveContact !== 'undefined' ? lxmfActiveContact : null; }
     function _toast(message, tone, ms) { if (typeof showToast === 'function') showToast(message, tone || 'toast-info', ms || 4000); }
-    function _short(mode) { return mode === COMPACT ? 'Codec2 700C' : 'Opus'; }
+    function _short(mode) { return MODE_NAMES[mode] || 'Opus'; }
+    // The longest message a format records, in seconds; none for Opus.
+    function _limit(choiceOrMode) {
+        if (choiceOrMode === 'c2' || choiceOrMode === 3) return COMPACT_LIMIT_S;
+        if (typeof choiceOrMode === 'number') return choiceOrMode >= 4 && choiceOrMode <= 9 ? CODEC2_LIMIT_S : 0;
+        return /^c2_/.test(choiceOrMode) ? CODEC2_LIMIT_S : 0;
+    }
 
     // The record button's name: the format, when it is not Opus.
     function label(choice) {
-        return BADGES[choice] ? RECORD_LABEL + ' (' + NAMES[choice] + ')' : RECORD_LABEL;
+        return BADGES[choice] ? _t().record + ' (' + _name(choice) + ')' : _t().record;
     }
 
     // Its tooltip says how to change the format, Opus included.
     function title(choice) {
-        return label(choice) + '. Long press or right-click to change the format.';
+        return label(choice) + '. ' + _t().tooltip;
     }
 
     // What the menu says under each format; for Auto, what it picks here.
     function hint(choice, resolved) {
-        if (choice === 'opus') return 'Best quality, as before.';
-        if (choice === 'c2') return 'Small enough for LoRa. At most ' + COMPACT_LIMIT_S + ' seconds.';
-        var text = 'Codec2 700C when this contact is reached over LoRa, otherwise Opus.';
-        return resolved == null ? text : text + ' Now: ' + _short(resolved) + '.';
+        var found = _settings() && _settings().choice('memo', choice);
+        var text = found ? found.hint : '';
+        if (choice !== 'auto' || resolved == null) return text;
+        return text + ' ' + _t().now + _short(resolved) + '.';
     }
 
     function _render() {
         if (!_record) return;
-        _record.setAttribute('aria-label', label(_choice));
-        _record.setAttribute('aria-description', HOW_TO_CHANGE);
-        _record.title = title(_choice);
+        var choice = _choice();
+        _record.setAttribute('aria-label', label(choice));
+        _record.setAttribute('aria-description', _t().howTo);
+        _record.title = title(choice);
         if (_badge) {
-            _badge.textContent = BADGES[_choice] || '';
-            _badge.hidden = !BADGES[_choice];
+            _badge.textContent = BADGES[choice] || '';
+            _badge.hidden = !BADGES[choice];
         }
     }
 
@@ -92,28 +131,24 @@
     }
 
     // Picking a format only remembers it; recording is a separate press.
+    // Settings › Voice shows the same choice at once (voice_settings.js).
     function choose(choice) {
-        if (CHOICES.indexOf(choice) === -1) return Promise.resolve();
-        var previous = _choice;
-        _choice = choice;
-        _render();
-        return RS.invoke('set_voice_memo_format_choice', { args: { choice: choice } }).then(function() {
+        if (!_settings() || !_settings().choice('memo', choice)) return Promise.resolve();
+        var t = _t();
+        return _settings().set('memo', choice).then(function() {
             return resolve(true);
         }).then(function(resolved) {
-            if (choice === 'c2') {
-                _toast('Voice messages: Codec2 700C, at most ' + COMPACT_LIMIT_S + ' seconds.');
-            } else if (choice === 'auto') {
+            var limit = _limit(choice);
+            if (choice === 'auto') {
                 _toast(resolved == null
-                    ? 'Voice messages: Auto, Codec2 700C over LoRa, otherwise Opus.'
-                    : 'Voice messages: Auto. For this contact now: ' + _short(resolved) +
-                        (resolved === COMPACT ? ', at most ' + COMPACT_LIMIT_S + ' seconds.' : '.'));
+                    ? t.set + _name('auto') + ', ' + hint('auto', null)
+                    : t.set + _name('auto') + t.forContact + _short(resolved) +
+                        (_limit(resolved) ? t.atMost(_limit(resolved)) : '') + '.');
             } else {
-                _toast('Voice messages: Opus.');
+                _toast(t.set + _name(choice) + (limit ? t.atMost(limit) : '') + '.');
             }
         }).catch(function(err) {
-            _choice = previous;
-            _render();
-            _toast((err && err.message) || 'Could not change the voice message format', 'toast-warning');
+            _toast((err && err.message) || t.failed, 'toast-warning');
         });
     }
 
@@ -121,25 +156,29 @@
         if (!_record || (_menu && !_menu.closed) || !(RS.kit && RS.kit.menu)) return null;
         // What Auto picks, when it was looked up for this conversation.
         var resolved = _resolvedFor === _contact() ? _resolved : null;
-        var items = CHOICES.map(function(choice) {
+        var current = _choice();
+        var items = _choices().map(function(c) {
             return {
-                label: NAMES[choice],
-                hint: hint(choice, resolved),
-                checked: choice === _choice,
-                onSelect: function() { choose(choice); }
+                label: c.name,
+                hint: hint(c.value, resolved),
+                checked: c.value === current,
+                onSelect: function() { choose(c.value); }
             };
         });
         _menu = RS.kit.menu(_record, {
-            title: 'Voice message format', hints: true, placement: 'top', items: items,
+            title: _t().menu, hints: true, placement: 'top', items: items,
             onClose: function() { _menu = null; }
         });
         return _menu;
     }
 
-    // A recording stopped at its limit: say so when it is 700C's 15 s.
+    // A recording stopped at its limit: say so for Codec2's short limits.
     function noteLimit(maxMs) {
-        if (maxMs > 0 && maxMs <= COMPACT_LIMIT_S * 1000) {
-            _toast('Stopped at ' + COMPACT_LIMIT_S + ' seconds, the most a Codec2 700C voice message holds.');
+        if (!(maxMs > 0)) return;
+        if (maxMs <= COMPACT_LIMIT_S * 1000) {
+            _toast(_t().stopped(COMPACT_LIMIT_S, 'Codec2 700C'));
+        } else if (maxMs <= CODEC2_LIMIT_S * 1000) {
+            _toast(_t().stopped(CODEC2_LIMIT_S, 'Codec2'));
         }
     }
 
@@ -247,11 +286,9 @@
             openMenu();
         });
         _render();
-        if (window.RS.invoke) {
-            RS.invoke('voice_memo_format_choice').then(function(result) {
-                if (result && CHOICES.indexOf(result.choice) !== -1) _choice = result.choice;
-                _render();
-            }).catch(function() {});
+        if (_settings()) {
+            _settings().onChange(_render);
+            _settings().load().catch(function() {});
         }
         return true;
     }

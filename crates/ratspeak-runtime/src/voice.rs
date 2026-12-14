@@ -35,6 +35,7 @@ use crate::state::{ActivityRequestFence, AppState};
 
 pub mod lora; // This fork: voice over a LoRa radio.
 mod ptt;
+pub mod settings; // This fork: Settings › Voice.
 
 const AUDIO_FRAME_CHANNEL_DEPTH: usize = 8;
 const AUDIO_SPEAKER_CHANNEL_DEPTH: usize = 32;
@@ -383,7 +384,8 @@ pub async fn restart_speaker(state: &AppState, speakerphone: bool) -> VoiceResul
 
 pub async fn call_identity(state: &Arc<AppState>, remote_identity: [u8; 16]) -> VoiceResult<Value> {
     ensure_voice_service_started(state).await?;
-    let profile = lora::call_profile(); // This fork: a Radio call starts as Codec2 700C.
+    // This fork: a Radio call starts as Codec2 700C, a Call as Settings › Voice says.
+    let profile = lora::call_profile(state);
     send_control(
         state,
         TelephonyControl::Call {
@@ -1447,6 +1449,7 @@ async fn reconcile_audio_session(
     }
 
     stop_audio_session(audio_session.take(), control_tx).await;
+    lora::load_radio_transmit(state); // This fork: what a Radio call sends.
     match VoiceAudioSession::start(active.link_id, profile, control_tx.clone()).await {
         Ok(session) => {
             let microphone = session.microphone;
@@ -2345,14 +2348,23 @@ async fn start_microphone_side(
     call_audio_session: &mut PlatformCallAudioSession,
 ) -> VoiceResult<cpal::Stream> {
     call_audio_session.promote_capture()?;
-    let (input_stream, capture_rx) =
-        match open_microphone_capture(host, profile, profile.sample_frames_per_packet()) {
-            Ok(capture) => capture,
-            Err(error) => {
-                let _ = call_audio_session.demote_capture();
-                return Err(error);
-            }
-        };
+    // This fork: a Radio call may send another Codec2 mode or longer packets
+    // (Settings › Voice); LXST is told before the stream starts.
+    let (transmit, target_frames) = lora::transmit(profile);
+    let (input_stream, capture_rx) = match open_microphone_capture(host, profile, target_frames) {
+        Ok(capture) => capture,
+        Err(error) => {
+            let _ = call_audio_session.demote_capture();
+            return Err(error);
+        }
+    };
+    if let Err(e) = control_tx
+        .send(TelephonyControl::SetCodec2Transmit { profile, transmit })
+        .await
+    {
+        let _ = call_audio_session.demote_capture();
+        return Err(format!("Failed to start LXST microphone stream: {e}"));
+    }
 
     if let Err(e) = control_tx
         .send(TelephonyControl::StartAudioStream {

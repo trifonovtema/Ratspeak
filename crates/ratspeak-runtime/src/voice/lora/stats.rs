@@ -76,7 +76,10 @@ fn payload(stats: &CallStats, link: [u8; 16], profile: Profile) -> Value {
         "rx_dropped": stats.rx_dropped + playout::dropped(),
         "gaps": playout::gaps(),
         "buffered_ms": playout::buffered_ms(),
-        "prebuffer_ms": playout::CODEC2_PLAYOUT_PREBUFFER_MS,
+        "prebuffer_ms": playout::prebuffer_ms(),
+        // This fork's Settings › Voice: what a Radio call sends, when it is
+        // not ULBW's own 700C at 400 ms.
+        "sending": super::sending_label(profile),
     })
 }
 
@@ -151,11 +154,16 @@ mod tests {
             let s = STATS.lock().unwrap();
             assert_eq!(s.link, Some(second));
             assert_eq!((s.tx_frames, s.rx_frames), (0, 1));
-            let update = payload(&s, second, Profile::BandwidthUltraLow);
+            let update = payload(&s, second, Profile::BandwidthVeryLow);
             assert_eq!(update["type"], "radio_stats");
-            assert_eq!(update["profile"], "bandwidth_ultra_low");
+            assert_eq!(update["profile"], "bandwidth_very_low");
             assert_eq!(update["rx_frames"], 1);
             assert_eq!(update["prebuffer_ms"], 1_000);
+            assert_eq!(
+                update["sending"],
+                Value::Null,
+                "nothing for a Codec2 1600 call"
+            );
         }
         finish(first);
         assert_eq!(

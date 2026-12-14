@@ -5,7 +5,8 @@
 // Opus by default; a long press, a right click or the context menu key
 // opens a menu of the formats and never records; a short press records on
 // release; a badge shows a format other than Opus; Codec2 700C's 15-second
-// limit is said.
+// and the other Codec2 modes' one-minute limits are said. The stored value
+// is Settings › Voice's (voice_settings.js): a change there shows here.
 
 var assert = require('assert');
 var fs = require('fs');
@@ -14,6 +15,7 @@ var vm = require('vm');
 
 var root = path.join(__dirname, '..', '..');
 var source = fs.readFileSync(path.join(root, 'dashboard', 'static', 'js', 'voice_memo_format.js'), 'utf8');
+var settingsSource = fs.readFileSync(path.join(root, 'dashboard', 'static', 'js', 'voice_settings.js'), 'utf8');
 var memos = fs.readFileSync(path.join(root, 'dashboard', 'static', 'js', 'voice_memos.js'), 'utf8');
 var index = fs.readFileSync(path.join(root, 'dashboard', 'index.html'), 'utf8');
 
@@ -62,10 +64,9 @@ var intervals = 0;
 var failSet = false;
 var timers = [];
 var nextTimer = 1;
+var stored = { memo: 'auto', call: 'opus', radio: 'c2_700c', radio_packet_ms: 400 };
 var answers = {
-    voice_memo_format_choice: { choice: 'auto' },
-    voice_memo_format: { audio_mode: 3 },
-    set_voice_memo_format_choice: {}
+    voice_memo_format: { audio_mode: 3 }
 };
 var win = target();
 var doc = target();
@@ -87,7 +88,11 @@ var context = {
         gestures: { LONG_PRESS_SEND_MS: 500, LONG_PRESS_MOVE_CANCEL_PX: 20 },
         invoke: function(cmd, args) {
             invoked.push(cmd + ' ' + JSON.stringify(args || {}));
-            if (failSet && cmd === 'set_voice_memo_format_choice') return Promise.reject(new Error('Database is busy'));
+            if (cmd === 'set_voice_setting') {
+                if (failSet) return Promise.reject(new Error('Database is busy'));
+                stored[args.args.name] = args.args.value;
+            }
+            if (cmd === 'voice_settings' || cmd === 'set_voice_setting') return Promise.resolve(JSON.parse(JSON.stringify(stored)));
             return Promise.resolve(answers[cmd]);
         },
         kit: {
@@ -115,20 +120,28 @@ function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count
 
 (async function run() {
     assert(index.indexOf('/static/js/voice_memo_format.js?v=ui-20260924-4') !== -1);
+    assert(index.indexOf('/static/js/voice_settings.js') !== -1 &&
+        index.indexOf('/static/js/voice_settings.js') < index.indexOf('/static/js/voice_memo_format.js'),
+        'the shared settings load first');
     assert(memos.indexOf('RS.voiceMemoFormat.press(event, startRecording) : startRecording()); // This fork') !== -1,
         'voice_memos.js hands its pointer press over');
     assert(memos.indexOf('RS.voiceMemoFormat.noteLimit(recordingMaxDuration); // This fork') !== -1);
 
     vm.createContext(context);
+    vm.runInContext(settingsSource, context);
     vm.runInContext(source, context);
     var format = context.RS.voiceMemoFormat;
+    var settings = context.RS.voiceSettings;
+    assert.strictEqual(settings.language(), 'en', 'no system language here');
 
     // Opus, the default, shows nothing extra; its tooltip still says how to change it.
     assert.strictEqual(format.label('opus'), 'Record a voice message');
     assert.strictEqual(format.label('c2'), 'Record a voice message (Codec2 700C)');
     assert.strictEqual(format.title('opus'), 'Record a voice message. Long press or right-click to change the format.');
     assert.strictEqual(format.title('auto'), 'Record a voice message (Auto). Long press or right-click to change the format.');
+    assert.strictEqual(format.label('c2_1300'), 'Record a voice message (Codec2 1300)');
     assert(/Now: Codec2 700C/.test(format.hint('auto', 3)));
+    assert(/Now: Codec2 2400/.test(format.hint('auto', 8)));
     assert(/Now: Opus/.test(format.hint('auto', 16)));
     assert(!/Now:/.test(format.hint('auto', null)));
 
@@ -167,9 +180,14 @@ function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count
     var menu = openMenus()[0];
     assert.strictEqual(menu.trigger, record);
     assert.strictEqual(menu.opts.title, 'Voice message format');
-    assert.strictEqual(menu.opts.items.map(function(i) { return i.label; }).join(), 'Opus,Codec2 700C,Auto');
-    assert.strictEqual(menu.opts.items.map(function(i) { return i.checked; }).join(), 'false,false,true');
-    assert(/Now: Codec2 700C/.test(menu.opts.items[2].hint), 'Auto says what it picks here');
+    assert.strictEqual(menu.opts.items.map(function(i) { return i.label; }).join(),
+        'Auto,Opus,Codec2 700C,Codec2 1200,Codec2 1300,Codec2 1600,Codec2 2400,Codec2 3200');
+    assert.strictEqual(menu.opts.items.map(function(i) { return i.checked; }).join(), 'true,false,false,false,false,false,false,false');
+    assert(/Now: Codec2 700C/.test(menu.opts.items[0].hint), 'Auto says what it picks here');
+    assert(menu.opts.items.every(function(i) { return i.hint && i.hint.length < 100; }), 'a line on each');
+    assert(/Wi-Fi/.test(menu.opts.items[1].hint) && /radio/.test(menu.opts.items[2].hint));
+    assert.deepStrictEqual(menu.opts.items.map(function(i) { return i.hint; }).slice(1),
+        settings.choices('memo').slice(1).map(function(c) { return c.hint; }), 'the same lines as Settings');
     noPressLeft();
     // The click that ends it does not land on the sheet that opened under
     // it, however long the finger stays down.
@@ -247,12 +265,14 @@ function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count
 
     // Picking remembers the format only, and says what it means.
     await format.choose('c2');
-    assert(invoked.indexOf('set_voice_memo_format_choice {"args":{"choice":"c2"}}') !== -1);
+    assert(invoked.indexOf('set_voice_setting {"args":{"name":"memo","value":"c2"}}') !== -1);
+    assert.strictEqual(stored.memo, 'c2');
+    assert.strictEqual(settings.get('memo'), 'c2', 'Settings shows it');
     assert.strictEqual(badge.textContent, '700C');
     assert(/Codec2 700C, at most 15 seconds/.test(toasts[toasts.length - 1]));
     answers.voice_memo_format = { audio_mode: 16 };
     format.openMenu();
-    menus[menus.length - 1].opts.items[2].onSelect();
+    menus[menus.length - 1].opts.items[0].onSelect();
     await settle(); await settle();
     assert.strictEqual(badge.textContent, 'A');
     assert(/Auto\. For this contact now: Opus\./.test(toasts[toasts.length - 1]));
@@ -264,12 +284,25 @@ function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count
     assert(badge.hidden, 'Opus shows no badge');
     assert.strictEqual(record.attrs['aria-label'], 'Record a voice message');
     assert(/Voice messages: Opus/.test(toasts[toasts.length - 1]));
+    await format.choose('c2_1300');
+    assert.strictEqual(badge.textContent, '1300');
+    assert(/Codec2 1300, at most a minute\./.test(toasts[toasts.length - 1]));
+    await format.choose('c2_450');
+    assert.strictEqual(badge.textContent, '1300', 'not a choice');
+    // Settings › Voice changes the same value: the badge follows.
+    await settings.set('memo', 'c2_2400');
+    assert.strictEqual(badge.textContent, '2400');
+    assert.strictEqual(record.attrs['aria-label'], 'Record a voice message (Codec2 2400)');
+    format.openMenu();
+    assert.strictEqual(menus[menus.length - 1].opts.items[6].checked, true);
+    closeMenus();
+    await format.choose('opus');
     assert.strictEqual(started, 1, 'picking never records');
 
     // Another conversation: Auto's note is not carried over to it.
     context.lxmfActiveContact = 'cd'.repeat(16);
     format.openMenu();
-    assert(!/Now:/.test(menus[menus.length - 1].opts.items[2].hint));
+    assert(!/Now:/.test(menus[menus.length - 1].opts.items[0].hint));
     closeMenus();
 
     // A failed save puts the format back.
@@ -280,7 +313,9 @@ function noPressLeft() { assert.strictEqual(win.count('pointermove') + win.count
     failSet = false;
 
     format.noteLimit(15000);
-    assert(/Stopped at 15 seconds/.test(toasts[toasts.length - 1]));
+    assert(/Stopped at 15 seconds, the most a Codec2 700C/.test(toasts[toasts.length - 1]));
+    format.noteLimit(60000);
+    assert(/Stopped at 60 seconds, the most a Codec2 voice/.test(toasts[toasts.length - 1]));
     var before = toasts.length;
     format.noteLimit(300000);
     assert.strictEqual(toasts.length, before, 'Opus\'s five minutes need no note');
