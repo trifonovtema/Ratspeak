@@ -29,6 +29,7 @@ RATSPEAK_DISPLAY_VERSION=$(bash "$REPO/fork/version.sh")
 export RATSPEAK_DISPLAY_VERSION
 # No home-folder paths (and so no user name) in the binaries.
 . "$REPO/fork/remap-paths.sh"
+fork_remap_paths
 
 cd "$APP_DIR"
 bash ../dashboard/build-css.sh

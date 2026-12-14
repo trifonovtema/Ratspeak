@@ -25,6 +25,7 @@ RATSPEAK_DISPLAY_VERSION=$(bash "$REPO/fork/version.sh")
 export RATSPEAK_DISPLAY_VERSION
 # No home-folder paths (and so no user name) in the binaries.
 . "$REPO/fork/remap-paths.sh"
+fork_remap_paths
 
 if [ -z "$TEAM" ]; then
   TEAM=$({ defaults read com.apple.dt.Xcode IDEProvisioningTeamByIdentifier; defaults read com.apple.dt.Xcode IDEProvisioningTeams; } 2>/dev/null \
