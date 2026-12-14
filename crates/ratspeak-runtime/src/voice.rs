@@ -57,6 +57,8 @@ const VOICE_AGC_MIN_GAIN: f32 = 0.35;
 const VOICE_AGC_MAX_GAIN: f32 = 3.0;
 const VOICE_AGC_ATTACK: f32 = 0.20;
 const VOICE_AGC_RELEASE: f32 = 0.04;
+/// This fork: the AGC and the noise gate step once per this much audio.
+const VOICE_INPUT_BLOCK_MS: usize = 60;
 const VOICE_HIGHPASS_HZ: f32 = 250.0;
 const VOICE_LOWPASS_HZ: f32 = 8_500.0;
 const VOICE_NOISE_GATE_INITIAL_FLOOR_RMS: f32 = 0.003;
@@ -83,9 +85,27 @@ const VOICE_AUDIO_OUTPUT_PREBUFFER_MS: usize = 120;
 const VOICE_AUDIO_RECOVERY_TICK: Duration = Duration::from_millis(1500);
 const VOICE_AUDIO_RECOVERY_INITIAL_DELAY: Duration = Duration::from_millis(750);
 const VOICE_AUDIO_RECOVERY_MAX_DELAY: Duration = Duration::from_secs(10);
+// This fork: decoded speech is levelled before it plays (`VoiceOutputLevel`).
+/// The gain a stream starts with, as every stream played before the leveller.
 const VOICE_OUTPUT_GAIN: f32 = 1.85;
-const VOICE_OUTPUT_LIMIT: f32 = 0.98;
-const VOICE_OUTPUT_LIMIT_CURVE: f32 = 0.35;
+/// The level loud syllables are lifted to: -6 dBFS RMS over 10 ms. Their
+/// peaks go past full scale and the limiter takes them back to -1 dBFS:
+/// speech then plays at about -12 dBFS RMS, as loud as it gets unclipped.
+const VOICE_OUTPUT_TARGET_RMS: f32 = 0.5;
+/// The leveller never plays speech quieter than it came, nor lifts it by
+/// more than +20 dB (a quiet microphone heard through Codec2).
+const VOICE_OUTPUT_MIN_GAIN: f32 = 1.0;
+const VOICE_OUTPUT_MAX_GAIN: f32 = 10.0;
+/// Blocks quieter than -48 dBFS are pauses or noise: they move nothing.
+const VOICE_OUTPUT_SPEECH_FLOOR_RMS: f32 = 0.004;
+const VOICE_OUTPUT_BLOCK_MS: usize = 10;
+/// Per 10 ms block: the level rises at once to a louder syllable and falls
+/// over about 0.4 s, so the gain does not pump between syllables.
+const VOICE_OUTPUT_LEVEL_ATTACK: f32 = 0.5;
+const VOICE_OUTPUT_LEVEL_RELEASE: f32 = 0.025;
+/// The limiter holds peaks at -1 dBFS and lets go over about 20 ms.
+const VOICE_OUTPUT_LIMIT: f32 = 0.89;
+const VOICE_OUTPUT_LIMIT_RELEASE_MS: f32 = 20.0;
 const VOICE_INITIAL_PROFILE: Profile = Profile::QualityHigh;
 // LXST allows 5 s to reach ringing; path discovery and a multi-hop LoRa link take longer.
 const VOICE_CONNECT_TIMEOUT: Duration = Duration::from_secs(70);
@@ -1441,7 +1461,8 @@ async fn handle_voice_audio_control(
             );
             #[cfg(target_os = "ios")]
             if let Some(session) = audio_session.as_ref() {
-                let routed = crate::platform_ios::set_call_speaker(speakerphone);
+                let radio = ptt::constrained(session.profile);
+                let routed = crate::platform_ios::set_call_speaker(speakerphone, radio);
                 state.emit_to_all(
                     "voice_call_update",
                     json!({
@@ -2113,16 +2134,20 @@ pub(crate) fn start_platform_voice_audio_session() -> VoiceResult<PlatformVoiceA
 }
 
 /// This fork: a call's session starts on the speaker or at the ear
-/// (voice/route.rs). Android routes calls in `RatspeakCallAudio` instead.
-fn start_platform_call_audio_session(speakerphone: bool) -> VoiceResult<PlatformVoiceAudioSession> {
+/// (voice/route.rs), a Radio call's without voice-chat processing.
+/// Android routes calls in `RatspeakCallAudio` instead.
+fn start_platform_call_audio_session(
+    speakerphone: bool,
+    radio: bool,
+) -> VoiceResult<PlatformVoiceAudioSession> {
     #[cfg(target_os = "ios")]
     {
-        crate::platform_ios::VoiceAudioSessionGuard::activate_call(speakerphone)
+        crate::platform_ios::VoiceAudioSessionGuard::activate_call(speakerphone, radio)
     }
 
     #[cfg(not(target_os = "ios"))]
     {
-        let _ = speakerphone;
+        let _ = (speakerphone, radio);
         start_platform_voice_audio_session()
     }
 }
@@ -2423,7 +2448,8 @@ impl VoiceAudioSession {
         ensure_android_audio_context()?;
         VOICE_MICROPHONE_MUTED.store(false, Ordering::Relaxed);
         let mut call_audio_session = PlatformCallAudioSession::start(link_id, speakerphone)?;
-        let platform_audio_session = start_platform_call_audio_session(speakerphone)?;
+        let platform_audio_session =
+            start_platform_call_audio_session(speakerphone, ptt::constrained(profile))?;
         let host = cpal::default_host();
         let target_sample_rate = profile.sample_rate_hz();
 
@@ -2728,6 +2754,7 @@ async fn start_speaker_side(
         let sink_task = tokio::spawn(async move {
             let mut fade_samples_remaining = fade_sample_count(output_sample_rate, output_channels);
             let fade_samples_total = fade_samples_remaining;
+            let mut level = VoiceOutputLevel::new(output_sample_rate, output_channels);
             while let Some(frame) = speaker_rx.recv().await {
                 let mut converted = resample_output_frame(
                     &frame,
@@ -2740,7 +2767,7 @@ async fn start_speaker_side(
                     &mut fade_samples_remaining,
                     fade_samples_total,
                 );
-                apply_voice_output_leveling(&mut converted);
+                apply_voice_output_leveling(&mut level, &mut converted);
                 if let Ok(mut queue) = output_queue.lock() {
                     queue.push_samples(converted);
                 }
@@ -2780,6 +2807,7 @@ async fn start_android_speaker_side(
         let mut fade_samples_remaining =
             fade_sample_count(ANDROID_OUTPUT_SAMPLE_RATE, ANDROID_OUTPUT_CHANNELS);
         let fade_samples_total = fade_samples_remaining;
+        let mut level = VoiceOutputLevel::new(ANDROID_OUTPUT_SAMPLE_RATE, ANDROID_OUTPUT_CHANNELS);
         while let Some(frame) = speaker_rx.blocking_recv() {
             let mut converted = resample_output_frame(
                 &frame,
@@ -2792,7 +2820,7 @@ async fn start_android_speaker_side(
                 &mut fade_samples_remaining,
                 fade_samples_total,
             );
-            apply_voice_output_leveling(&mut converted);
+            apply_voice_output_leveling(&mut level, &mut converted);
             if write_android_voice_samples(&converted).is_err() {
                 tracing::warn!(
                     reason = "write_failed",
@@ -2992,6 +3020,8 @@ struct VoiceInputProcessor {
     gate_gain: f32,
     gate_hold_samples: usize,
     gate_hold_samples_total: usize,
+    /// This fork: samples per AGC and noise-gate step (`VOICE_INPUT_BLOCK_MS`).
+    block: usize,
 }
 
 impl VoiceInputProcessor {
@@ -3020,10 +3050,23 @@ impl VoiceInputProcessor {
             gate_hold_samples: 0,
             gate_hold_samples_total: ((sample_rate as usize) * VOICE_NOISE_GATE_HOLD_MS / 1000)
                 .max(1),
+            block: ((sample_rate as usize) * VOICE_INPUT_BLOCK_MS / 1000).max(1) * channels,
         }
     }
 
+    /// This fork: steps the AGC and the noise gate once per 60 ms, whatever
+    /// the frame. They were tuned for Opus's 60 ms frames and stepped once
+    /// per frame, so a Radio call's 400 ms Codec2 frame (or 800 ms, 1.2 s)
+    /// moved them 7-20 times slower: a push-to-talk press ended before the
+    /// AGC lifted a quiet microphone, and the peer heard it quiet. A 60 ms
+    /// Opus frame is one block, as before.
     fn process(&mut self, samples: &mut [f32]) {
+        for block in samples.chunks_mut(self.block) {
+            self.process_block(block);
+        }
+    }
+
+    fn process_block(&mut self, samples: &mut [f32]) {
         if samples.is_empty() {
             return;
         }
@@ -3492,6 +3535,7 @@ pub(crate) struct NativeVoiceMemoOutput {
     source_sample_rate: u32,
     output_sample_rate: u32,
     output_channels: usize,
+    level: Mutex<VoiceOutputLevel>, // This fork: levelled as calls are.
 }
 
 /// Android voice messages use the same proven AudioTrack bridge as LXST calls,
@@ -3501,6 +3545,7 @@ pub(crate) struct NativeVoiceMemoOutput {
     progress: Arc<NativeVoiceMemoOutputProgress>,
     source_sample_rate: u32,
     startup_prime_frames: u64,
+    level: Mutex<VoiceOutputLevel>, // This fork: levelled as calls are.
 }
 
 #[cfg(target_os = "ios")]
@@ -3556,7 +3601,9 @@ impl NativeVoiceMemoOutput {
             self.output_sample_rate,
             self.output_channels,
         );
-        apply_voice_output_leveling(&mut samples);
+        if let Ok(mut level) = self.level.lock() {
+            apply_voice_output_leveling(&mut level, &mut samples);
+        }
         let skip_samples = (u64::from(skip_ms)
             * u64::from(self.output_sample_rate)
             * self.output_channels.max(1) as u64
@@ -3632,7 +3679,9 @@ impl NativeVoiceMemoOutput {
             Self::OUTPUT_SAMPLE_RATE,
             Self::OUTPUT_CHANNELS,
         );
-        apply_voice_output_leveling(&mut samples);
+        if let Ok(mut level) = self.level.lock() {
+            apply_voice_output_leveling(&mut level, &mut samples);
+        }
         let skip_samples = (u64::from(skip_ms) * u64::from(Self::OUTPUT_SAMPLE_RATE) / 1_000)
             .min(samples.len() as u64) as usize;
         if skip_samples > 0 {
@@ -3900,6 +3949,7 @@ pub(crate) fn start_voice_memo_output(
         source_sample_rate,
         output_sample_rate,
         output_channels,
+        level: Mutex::new(VoiceOutputLevel::new(output_sample_rate, output_channels)),
     })
 }
 
@@ -3932,6 +3982,10 @@ pub(crate) fn start_voice_memo_output(
         }),
         source_sample_rate,
         startup_prime_frames: startup_frames,
+        level: Mutex::new(VoiceOutputLevel::new(
+            output_sample_rate,
+            NativeVoiceMemoOutput::OUTPUT_CHANNELS,
+        )),
     })
 }
 
@@ -4193,16 +4247,78 @@ fn apply_fade_in(samples: &mut [f32], remaining: &mut usize, total: usize) {
     *remaining -= count;
 }
 
-fn apply_voice_output_leveling(samples: &mut [f32]) {
-    for sample in samples {
-        let boosted = if sample.is_finite() {
-            *sample * VOICE_OUTPUT_GAIN
-        } else {
-            0.0
-        };
-        *sample = (boosted / (1.0 + VOICE_OUTPUT_LIMIT_CURVE * boosted.abs()))
-            .clamp(-VOICE_OUTPUT_LIMIT, VOICE_OUTPUT_LIMIT);
+/// This fork: makes decoded speech loud enough on a phone's speaker and at
+/// its ear, on every platform, without clipping. The old fixed +5.3 dB left
+/// a Radio call quiet: Codec2 carries the talker's level as it came (a
+/// sender's AGC moved once per 400 ms packet), so speech arrived around
+/// -30 dBFS. Now a level follower lifts loud syllables to
+/// [`VOICE_OUTPUT_TARGET_RMS`] (gain between 0 and +20 dB, held through
+/// pauses so noise is not pumped up), and a peak limiter keeps every sample
+/// within [`VOICE_OUTPUT_LIMIT`]. One per stream: its state carries from
+/// frame to frame.
+struct VoiceOutputLevel {
+    block: usize,
+    level: f32,
+    gain: f32,
+    envelope: f32,
+    release: f32,
+}
+
+impl VoiceOutputLevel {
+    fn new(sample_rate: u32, channels: usize) -> Self {
+        let rate = sample_rate.max(1) as usize * channels.max(1);
+        let release_samples = rate as f32 * VOICE_OUTPUT_LIMIT_RELEASE_MS / 1_000.0;
+        Self {
+            block: (rate * VOICE_OUTPUT_BLOCK_MS / 1_000).max(1),
+            level: VOICE_OUTPUT_TARGET_RMS / VOICE_OUTPUT_GAIN,
+            gain: VOICE_OUTPUT_GAIN,
+            envelope: 0.0,
+            release: (-1.0 / release_samples.max(1.0)).exp(),
+        }
     }
+
+    /// The gain the next speech plays with.
+    #[cfg(test)]
+    fn gain(&self) -> f32 {
+        self.gain
+    }
+
+    fn process(&mut self, samples: &mut [f32]) {
+        for block in samples.chunks_mut(self.block) {
+            for sample in block.iter_mut() {
+                if !sample.is_finite() {
+                    *sample = 0.0;
+                }
+            }
+            let rms = frame_rms(block);
+            if rms >= VOICE_OUTPUT_SPEECH_FLOOR_RMS {
+                let coefficient = if rms > self.level {
+                    VOICE_OUTPUT_LEVEL_ATTACK
+                } else {
+                    VOICE_OUTPUT_LEVEL_RELEASE
+                };
+                self.level += (rms - self.level) * coefficient;
+            }
+            let start = self.gain;
+            self.gain = (VOICE_OUTPUT_TARGET_RMS / self.level.max(f32::MIN_POSITIVE))
+                .clamp(VOICE_OUTPUT_MIN_GAIN, VOICE_OUTPUT_MAX_GAIN);
+            let step = (self.gain - start) / block.len() as f32;
+            for (index, sample) in block.iter_mut().enumerate() {
+                let boosted = *sample * (start + step * (index + 1) as f32);
+                self.envelope = boosted.abs().max(self.envelope * self.release);
+                let reduction = if self.envelope > VOICE_OUTPUT_LIMIT {
+                    VOICE_OUTPUT_LIMIT / self.envelope
+                } else {
+                    1.0
+                };
+                *sample = (boosted * reduction).clamp(-VOICE_OUTPUT_LIMIT, VOICE_OUTPUT_LIMIT);
+            }
+        }
+    }
+}
+
+fn apply_voice_output_leveling(level: &mut VoiceOutputLevel, samples: &mut [f32]) {
+    level.process(samples);
 }
 
 fn channel_sample(source: &[f32], target_channel: usize, target_channels: usize) -> f32 {
@@ -5234,9 +5350,10 @@ mod tests {
 
     #[test]
     fn voice_output_leveling_lifts_quiet_samples_and_limits_peaks() {
+        let mut level = VoiceOutputLevel::new(8_000, 1);
         let mut samples = vec![0.0, 0.2, -0.2, 1.0, -1.0, f32::NAN];
 
-        apply_voice_output_leveling(&mut samples);
+        apply_voice_output_leveling(&mut level, &mut samples);
 
         assert_eq!(samples[0], 0.0);
         assert!(samples[1] > 0.2);
@@ -5244,6 +5361,190 @@ mod tests {
         assert!(samples[3] <= VOICE_OUTPUT_LIMIT);
         assert!(samples[4] >= -VOICE_OUTPUT_LIMIT);
         assert_eq!(samples[5], 0.0);
+    }
+
+    /// The fixed curve every stream played through before the leveller.
+    fn fixed_output_curve(samples: &mut [f32]) {
+        for sample in samples {
+            let boosted = *sample * VOICE_OUTPUT_GAIN;
+            *sample = (boosted / (1.0 + 0.35 * boosted.abs())).clamp(-0.98, 0.98);
+        }
+    }
+
+    /// Speech-like test audio at 8 kHz: a gliding 110-150 Hz buzz with
+    /// harmonics in four syllables a second, each followed by a pause, at
+    /// `rms` while voiced.
+    fn syllables(seconds: f32, rms: f32) -> Vec<f32> {
+        let mut phase = 0.0f32;
+        let raw: Vec<f32> = (0..(seconds * 8_000.0) as usize)
+            .map(|n| {
+                let t = n as f32 / 8_000.0;
+                let f0 = 130.0 + 20.0 * (t * 2.3).sin();
+                phase += std::f32::consts::TAU * f0 / 8_000.0;
+                let syllable = (t * std::f32::consts::TAU * 2.0).sin().max(0.0);
+                let voice = (1..=14)
+                    .map(|h| (phase * h as f32).sin() / h as f32)
+                    .sum::<f32>();
+                voice * syllable
+            })
+            .collect();
+        let voiced: Vec<f32> = raw.iter().copied().filter(|v| v.abs() > 1e-4).collect();
+        let scale = rms / frame_rms(&voiced);
+        raw.into_iter().map(|v| v * scale).collect()
+    }
+
+    /// Through Codec2 at `mode` and back, as a Radio call carries it.
+    fn through_codec2(input: &[f32], mode: lxst_codec2::Mode) -> Vec<f32> {
+        let new_codec = || {
+            let mut storage = Box::<lxst_codec2::Codec>::new_uninit();
+            lxst_codec2::Codec::initialise(&mut storage, mode);
+            // SAFETY: initialise completed in final storage above.
+            unsafe { storage.assume_init() }
+        };
+        let (mut encoder, mut decoder) = (new_codec(), new_codec());
+        let mut bits = [0u8; 8];
+        let mut pcm = [0i16; 320];
+        let mut out = Vec::with_capacity(input.len());
+        for chunk in input.chunks_exact(mode.samples()) {
+            let native: Vec<i16> = chunk
+                .iter()
+                .map(|v| (v.clamp(-1.0, 1.0) * 32767.0) as i16)
+                .collect();
+            encoder.encode(&native, &mut bits[..mode.bytes()]).unwrap();
+            decoder
+                .decode(&bits[..mode.bytes()], &mut pcm[..mode.samples()])
+                .unwrap();
+            out.extend(
+                pcm[..mode.samples()]
+                    .iter()
+                    .map(|v| f32::from(*v) / 32768.0),
+            );
+        }
+        out
+    }
+
+    fn db(value: f32) -> f32 {
+        20.0 * value.max(1e-9).log10()
+    }
+
+    fn voiced_rms(samples: &[f32]) -> f32 {
+        let blocks: Vec<f32> = samples
+            .chunks(80)
+            .map(frame_rms)
+            .filter(|rms| *rms > 0.01)
+            .collect();
+        let power = blocks.iter().map(|rms| rms * rms).sum::<f32>() / blocks.len().max(1) as f32;
+        power.sqrt()
+    }
+
+    fn peak(samples: &[f32]) -> f32 {
+        samples.iter().fold(0.0f32, |peak, v| peak.max(v.abs()))
+    }
+
+    /// Measures what a Radio call plays: speech at a sender's level through
+    /// Codec2 700C, then the old fixed curve and the leveller, after the
+    /// first second (the leveller settling). The numbers, dBFS RMS of the
+    /// voiced parts (peak): 700C from -30.0: before -25.9 (-10.9), now -13.9
+    /// (-1.0), +12.0 dB; 1600 from -30.0: -28.9 to -15.4, +13.5 dB; 700C
+    /// from -17.0: -14.5 (-0.2) to -12.0 (-1.0), +2.5 dB; 1600 from -17.0:
+    /// -17.0 to -11.1, +5.9 dB.
+    #[test]
+    fn a_radio_call_plays_clearly_louder_without_clipping() {
+        // -30 dBFS: a microphone the sender's AGC had not lifted yet;
+        // -17 dBFS: the sender's AGC target (an Opus call's level).
+        for (sender_rms, min_lift_db) in [(0.0316, 10.0), (VOICE_AGC_TARGET_RMS, 2.0)] {
+            for mode in [lxst_codec2::Mode::Rate700C, lxst_codec2::Mode::Rate1600] {
+                let decoded = through_codec2(&syllables(6.0, sender_rms), mode);
+                let mut old = decoded.clone();
+                fixed_output_curve(&mut old);
+                let mut new = decoded.clone();
+                let mut level = VoiceOutputLevel::new(8_000, 1);
+                for frame in new.chunks_mut(3_200) {
+                    level.process(frame);
+                }
+                let settled = 8_000;
+                let (old_rms, new_rms) = (voiced_rms(&old[settled..]), voiced_rms(&new[settled..]));
+                assert!(
+                    db(new_rms) - db(old_rms) >= min_lift_db,
+                    "{mode:?} at {sender_rms}: only {:+.1} dB",
+                    db(new_rms) - db(old_rms)
+                );
+                assert!(peak(&new) <= VOICE_OUTPUT_LIMIT, "{mode:?} clipped");
+                assert!(new.iter().all(|v| v.is_finite()));
+            }
+        }
+    }
+
+    #[test]
+    fn opus_level_speech_plays_louder_and_loud_speech_is_limited_not_clipped() {
+        let input = syllables(4.0, VOICE_AGC_TARGET_RMS);
+        let mut old = input.clone();
+        fixed_output_curve(&mut old);
+        let mut new = input.clone();
+        let mut level = VoiceOutputLevel::new(8_000, 1);
+        for frame in new.chunks_mut(480) {
+            level.process(frame);
+        }
+        let lift = db(voiced_rms(&new[8_000..])) - db(voiced_rms(&old[8_000..]));
+        assert!(lift >= 2.0, "{lift:+.1} dB");
+        assert!(peak(&new) <= VOICE_OUTPUT_LIMIT);
+
+        // A hot talker at -6 dBFS: unity gain, peaks limited (the old curve
+        // saturated them instead).
+        let mut loud = syllables(4.0, 0.5);
+        let mut level = VoiceOutputLevel::new(8_000, 1);
+        for frame in loud.chunks_mut(480) {
+            level.process(frame);
+        }
+        assert!(peak(&loud) <= VOICE_OUTPUT_LIMIT);
+        assert!(db(voiced_rms(&loud[8_000..])) > -12.0);
+    }
+
+    #[test]
+    fn the_leveller_does_not_lift_noise_between_talk_spurts() {
+        let mut level = VoiceOutputLevel::new(8_000, 1);
+        let mut speech = syllables(2.0, VOICE_AGC_TARGET_RMS);
+        level.process(&mut speech);
+        let gain = level.gain();
+        // Ten seconds of -55 dBFS hiss: the gain holds.
+        let mut seed = 0x1234_5678u32;
+        let mut hiss: Vec<f32> = (0..80_000)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                (seed >> 8) as f32 / (1u32 << 24) as f32 * 0.0035 - 0.00175
+            })
+            .collect();
+        level.process(&mut hiss);
+        assert!(
+            (level.gain() - gain).abs() < 1e-3,
+            "{} -> {}",
+            gain,
+            level.gain()
+        );
+        assert!(peak(&hiss) < 0.002 * gain);
+    }
+
+    /// After 3 s of speech at -30 dBFS the AGC lifts +5.8 dB in 60 ms
+    /// frames and +5.6 dB in 400 ms frames; stepped once per frame, 400 ms
+    /// frames reached only +3.4 dB.
+    #[test]
+    fn a_radio_calls_long_frames_move_the_microphone_agc_as_fast_as_opus_frames() {
+        let speech = syllables(3.0, 0.03);
+        let mut short = VoiceInputProcessor::new(1, 8_000);
+        let mut long = VoiceInputProcessor::new(1, 8_000);
+        for frame in speech.clone().chunks_mut(480) {
+            short.process(frame);
+        }
+        for frame in speech.clone().chunks_mut(3_200) {
+            long.process(frame);
+        }
+        assert!(short.agc_gain > 1.8, "{}", short.agc_gain);
+        assert!(
+            (long.agc_gain - short.agc_gain).abs() < 0.25,
+            "400 ms frames {} vs 60 ms frames {}",
+            long.agc_gain,
+            short.agc_gain
+        );
     }
 
     #[test]

@@ -12372,7 +12372,7 @@ fn phones_choose_the_speaker_or_the_earpiece() {
     let voice_rs = read("crates/ratspeak-runtime/src/voice.rs");
     assert!(voice_rs.contains("route::call_start_speaker(&state.db, active.link_id, profile)"));
     assert!(voice_rs.contains("route::call_switched("));
-    assert!(voice_rs.contains("crate::platform_ios::set_call_speaker(speakerphone)"));
+    assert!(voice_rs.contains("crate::platform_ios::set_call_speaker(speakerphone, radio)"));
     assert!(voice_rs.contains("\"startPlaybackForSessionRoute\""));
     assert!(voice_rs.contains("\"startVoiceMemoPlaybackRoute\""));
     assert!(
