@@ -26,3 +26,9 @@
 /* The diagnostics line of a Codec2 call (voice_radio.js diagText). */
 .lxst-radio-diag { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--text-xs); font-variant-numeric: tabular-nums; color: var(--text-muted); }
 .lxst-radio-diag[hidden] { display: none; }
+
+/* This fork: the speaker/earpiece button of a playing voice message on a phone (voice_route.js), after its time. */
+.voice-memo-player.has-route { grid-template-columns: auto minmax(0, 1fr) auto auto; grid-template-areas: "play wave time route"; }
+.voice-memo-player-route { grid-area: route; color: var(--text-secondary); }
+.voice-memo-player-route[hidden] { display: none; }
+.voice-memo-player-route.is-on { color: var(--text-primary); }

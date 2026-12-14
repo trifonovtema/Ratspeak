@@ -1022,6 +1022,7 @@
             '</button>' +
             '<div class="voice-memo-player-waveform" role="slider" tabindex="-1" aria-disabled="true" aria-label="Voice message position" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(initialFraction * 100) + '" aria-valuetext="' + esc(playbackValueText(duration, initialFraction)) + '" style="--voice-playback-unplayed:' + ((1 - initialFraction) * 100) + '%" data-playback-progress="' + initialFraction + '">' + playbackWaveformHtml(waveform || playbackView.waveform || []) + '</div>' +
             '<span class="voice-memo-player-time">' + (duration ? playbackPositionText(duration, initialFraction, initialState) : unsupported ? '--:--' : 'Loading') + '</span>' +
+            (window.RS && RS.voiceRoute ? RS.voiceRoute.memoButtonHtml() : '') + // This fork: speaker or earpiece on a phone (voice_route.js).
             '<span class="voice-memo-player-status" role="status" aria-live="polite">' + statusText + '</span>' +
         '</div>';
     }
@@ -1095,6 +1096,8 @@
             state === 'recovering' || state === 'stalled' ? 'Restoring playback' :
             state === 'error' ? 'Couldn\'t play' : ''
         );
+        // This fork: the speaker/earpiece button while this message plays (voice_route.js).
+        if (window.RS && RS.voiceRoute) RS.voiceRoute.syncMemoPlayer(player, state, !!activeKey && activeKey === player.dataset.voiceKey);
     }
     function setPlayerPlaying(player, playing) {
         setPlayerState(player, playing ? 'playing' : 'paused');
@@ -1511,6 +1514,8 @@
             var play = player.querySelector('.voice-memo-player-play');
             var waveform = player.querySelector('.voice-memo-player-waveform');
             if (play) play.addEventListener('click', function() { togglePlayer(player); });
+            var route = player.querySelector('.voice-memo-player-route'); // This fork: voice_route.js.
+            if (route) route.addEventListener('click', function() { RS.voiceRoute.toggleMemo(); });
             if (waveform) {
                 function seekFromEvent(event) {
                     if (waveform.getAttribute('aria-disabled') === 'true') return;
@@ -1702,6 +1707,13 @@
         syncComposer: syncComposer,
         discard: discardRecording,
         stopPlayback: stopAnyPlayback,
+        // This fork: a playing message starts again where it was, on the
+        // speaker or earpiece just chosen (voice_route.js).
+        restartForRoute: function() {
+            if (!activeAudio || !activeAudio.nativeVoiceMemo || activeAudio.paused) return false;
+            activeAudio.currentTime = activeAudio.currentTime;
+            return true;
+        },
         formatDuration: formatDuration,
         onConversationChanged: onConversationChanged,
         cancelForCall: cancelForCall,
