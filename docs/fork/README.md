@@ -415,8 +415,10 @@ server, which Reticulum has not.
 
 So the fork keeps it running: Settings › Notifications › **Keep running
 in the background**, on the iPhone only and on by default
-(`fork_keep_running`, command `keep_running`). While the app is off the
-screen a thread of its own loops one second of silence through an
+(`fork_keep_running`, command `keep_running`). While the app is in the
+background (from iOS's did-enter-background to will-enter-foreground, so
+not for Control Center or a system alert over the open app) a thread of
+its own loops one second of silence through an
 `AVAudioPlayer` on a `Playback` session that mixes with other apps
 (`platform_ios/keep_running.rs`), under the `audio` background mode the
 app already declares:
@@ -425,7 +427,10 @@ app already declares:
 - a call, a recording, the ring or a voice message takes the session as
   before (they keep the app running themselves); when it lets the session
   go (`deactivate_voice_audio_session`) the silence starts again at once,
-  and every 2 s it checks that the silence still plays;
+  and every 2 s it checks that the silence still plays. All of them
+  change the session under one lock (`session_lock`), so answering a call
+  that rang in the background never has the silence take the call's
+  session halfway;
 - an interruption (a phone call, an app that takes the audio for itself),
   a route change or a reset of the media services is heard
   (`AVAudioSession` notifications) and the silence started again once iOS
@@ -759,7 +764,7 @@ also stores the choice for the call's kind.
 Every platform levels what it plays from a Call, a Radio call and (on a
 phone) a voice message (`VoiceOutputLevel` in `voice.rs`): loud syllables
 are lifted to -6 dBFS RMS, by 0 to +20 dB, the gain holding through
-pauses so noise is not pumped up, and a limiter keeps every peak at
+pauses and quieter blocks (under -40 dBFS) so noise is not pumped up, and a limiter keeps every peak at
 -1 dBFS. Speech then plays at about -12 dBFS RMS. Before, every stream
 played through a fixed +5.3 dB curve. The sender's AGC and noise gate step
 every 60 ms whatever the frame; they stepped once per frame, so a Radio

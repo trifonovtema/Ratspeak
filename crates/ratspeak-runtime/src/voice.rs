@@ -97,8 +97,11 @@ const VOICE_OUTPUT_TARGET_RMS: f32 = 0.5;
 /// more than +20 dB (a quiet microphone heard through Codec2).
 const VOICE_OUTPUT_MIN_GAIN: f32 = 1.0;
 const VOICE_OUTPUT_MAX_GAIN: f32 = 10.0;
-/// Blocks quieter than -48 dBFS are pauses or noise: they move nothing.
-const VOICE_OUTPUT_SPEECH_FLOOR_RMS: f32 = 0.004;
+/// Blocks quieter than -40 dBFS are pauses or noise: they move nothing.
+/// (At -48 dBFS steady hiss around -45 dBFS between talk spurts pulled the
+/// gain up to +20 dB; decoded speech, even a quiet sender's through Codec2
+/// at about -30 dBFS, stays well above.)
+const VOICE_OUTPUT_SPEECH_FLOOR_RMS: f32 = 0.01;
 const VOICE_OUTPUT_BLOCK_MS: usize = 10;
 /// Per 10 ms block: the level rises at once to a louder syllable and falls
 /// over about 0.4 s, so the gain does not pump between syllables.
@@ -3612,7 +3615,9 @@ impl NativeVoiceMemoOutput {
             self.output_sample_rate,
             self.output_channels,
         );
-        if let Ok(mut level) = self.level.lock() {
+        {
+            // A poisoned lock still levels (and clears NaNs).
+            let mut level = self.level.lock().unwrap_or_else(|e| e.into_inner());
             apply_voice_output_leveling(&mut level, &mut samples);
         }
         let skip_samples = (u64::from(skip_ms)
@@ -3690,7 +3695,9 @@ impl NativeVoiceMemoOutput {
             Self::OUTPUT_SAMPLE_RATE,
             Self::OUTPUT_CHANNELS,
         );
-        if let Ok(mut level) = self.level.lock() {
+        {
+            // A poisoned lock still levels (and clears NaNs).
+            let mut level = self.level.lock().unwrap_or_else(|e| e.into_inner());
             apply_voice_output_leveling(&mut level, &mut samples);
         }
         let skip_samples = (u64::from(skip_ms) * u64::from(Self::OUTPUT_SAMPLE_RATE) / 1_000)
@@ -5565,6 +5572,31 @@ mod tests {
             level.gain()
         );
         assert!(peak(&hiss) < 0.002 * gain);
+    }
+
+    #[test]
+    fn hiss_at_minus_45_dbfs_between_talk_spurts_is_not_lifted() {
+        let mut level = VoiceOutputLevel::new(8_000, 1);
+        let mut speech = syllables(2.0, VOICE_AGC_TARGET_RMS);
+        level.process(&mut speech);
+        let gain = level.gain();
+        assert!(gain < 5.0, "{gain}");
+        // Ten seconds of uniform hiss at about -45 dBFS RMS (±0.0097).
+        let mut seed = 0x8765_4321u32;
+        let mut hiss: Vec<f32> = (0..80_000)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                ((seed >> 8) as f32 / (1u32 << 24) as f32 * 2.0 - 1.0) * 0.0097
+            })
+            .collect();
+        assert!((db(frame_rms(&hiss)) + 45.0).abs() < 1.0);
+        level.process(&mut hiss);
+        assert!(
+            (level.gain() - gain).abs() < 1e-3,
+            "{} -> {}",
+            gain,
+            level.gain()
+        );
     }
 
     /// After 3 s of speech at -30 dBFS the AGC lifts +5.8 dB in 60 ms

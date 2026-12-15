@@ -7,7 +7,9 @@
 //! The page asks for the ring too (`voice_ringtone`), but only a call that
 //! still rings here can start it, so a page that wakes with an old call
 //! cannot ring for it. Off the iPhone the ring itself is a no-op and the page
-//! rings as before; the bookkeeping is the same everywhere.
+//! rings as before; the bookkeeping is the same everywhere. Starts and stops
+//! from the call are asked for, not waited on (`alert_sound::request_ring`):
+//! the voice event loop and `answer` never wait on the audio session.
 
 use std::sync::Mutex;
 
@@ -43,7 +45,7 @@ pub(super) fn begin(link: [u8; 16]) {
     if let Ok(mut ringing) = RINGING_CALL.lock() {
         *ringing = Some(link);
     }
-    alert_sound::start_ring(Some(link));
+    alert_sound::request_ring(Some(link));
 }
 
 /// Whether the call on `link` still rings (its alert is still due).
@@ -78,7 +80,7 @@ pub(super) fn end(state: &AppState) {
         .lock()
         .ok()
         .and_then(|mut ringing| ringing.take());
-    alert_sound::stop_ring();
+    alert_sound::request_ring_stop();
     if let Some(link) = ringing {
         state.notifier.withdraw(notification_id(link));
     }
@@ -90,7 +92,7 @@ fn end_call(state: &AppState, link: [u8; 16]) {
     {
         *ringing = None;
     }
-    alert_sound::stop_ring();
+    alert_sound::request_ring_stop();
     state.notifier.withdraw(notification_id(link));
 }
 
@@ -103,7 +105,7 @@ pub fn ring_from_page() -> bool {
 
 /// The page shows no ringing call any more.
 pub fn silence_from_page() {
-    alert_sound::stop_ring();
+    alert_sound::request_ring_stop();
 }
 
 #[cfg(test)]

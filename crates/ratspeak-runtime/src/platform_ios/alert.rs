@@ -98,10 +98,12 @@ pub fn stop_ring() {
 }
 
 pub fn ringing() -> bool {
-    RINGER
-        .lock()
-        .map(|slot| slot.as_ref().is_some_and(|r| !r.thread.is_finished()))
-        .unwrap_or(false)
+    match RINGER.try_lock() {
+        Ok(slot) => slot.as_ref().is_some_and(|r| !r.thread.is_finished()),
+        // A ring starting or stopping right now: never wait for it here.
+        Err(std::sync::TryLockError::WouldBlock) => true,
+        Err(std::sync::TryLockError::Poisoned(_)) => false,
+    }
 }
 
 fn ring(stopped: mpsc::Receiver<()>, ready: mpsc::Sender<bool>) {
@@ -141,6 +143,7 @@ fn ring(stopped: mpsc::Receiver<()>, ready: mpsc::Sender<bool>) {
 /// speaker or a connected headset. It interrupts other apps' audio, as a
 /// phone call does; when iOS refuses that (a background app), it mixes.
 fn claim_session() -> bool {
+    let _session = super::session_lock();
     // A voice message's session is taken over: its own stop must not end
     // the ring's, and the ring puts back what the message found.
     VOICE_MEMO_PLAYBACK_SESSION_ACTIVE.store(0, Ordering::Release);
@@ -183,6 +186,7 @@ fn claim_session() -> bool {
 
 /// Ends the ring's claim on the session, if a call has not taken it over.
 fn release_session() {
+    let _session = super::session_lock();
     let claim = RING_SESSION.lock().ok().and_then(|mut slot| slot.take());
     if let Some(found) = claim {
         deactivate_voice_audio_session();

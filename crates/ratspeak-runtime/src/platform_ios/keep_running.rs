@@ -2,7 +2,10 @@
 //! what and why).
 //!
 //! A thread of its own owns the `AVAudioPlayer`. While the setting is on
-//! and the app is off the screen it keeps one second of silence looping
+//! and the app is in the background (from `UIApplication`'s
+//! did-enter-background to will-enter-foreground, so not for Control
+//! Center or a system alert over the open app) it keeps one second of
+//! silence looping
 //! on a `Playback` session that mixes with other apps, checking every
 //! `CHECK_EVERY` and at once when something may have stopped it: a call,
 //! the ring or a voice message letting the session go
@@ -10,12 +13,13 @@
 //! a reset of the media services. While a call, the ring, a recording or
 //! a voice message holds the session it leaves the session alone: they
 //! keep the app running themselves. Back on the screen it stops the
-//! player and puts back the session it found.
+//! player and puts back the session it found. It checks and changes the
+//! session only under `session_lock`, as they claim and release it.
 
 use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use objc2::rc::{Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject, Sel};
@@ -23,14 +27,16 @@ use objc2::{AllocAnyThread, define_class, msg_send, sel};
 
 use super::{
     SavedSession, VOICE_AUDIO_SESSIONS, VOICE_MEMO_PLAYBACK_SESSION_ACTIVE,
-    deactivate_voice_audio_session, ns_string, restore_session, save_session, shared_session,
+    deactivate_voice_audio_session, ns_string, restore_session, save_session, session_lock,
+    shared_session,
 };
 
 /// How often the silence is checked while it should play.
 const CHECK_EVERY: Duration = Duration::from_secs(2);
-/// After a nudge: time for whoever let the session go to put back its
-/// category before the silence claims it.
-const SETTLE: Duration = Duration::from_millis(300);
+/// After a nudge: what else arrives this soon is taken in before one look
+/// (whoever let the session go puts back its category under the session
+/// lock, so the look waits for that anyway).
+const SETTLE: Duration = Duration::from_millis(50);
 /// `AVAudioSessionCategoryOptionMixWithOthers`.
 const MIX_WITH_OTHERS: usize = 0x1;
 const PLAYBACK: &str = "AVAudioSessionCategoryPlayback";
@@ -40,6 +46,12 @@ unsafe extern "C" {
     static AVAudioSessionInterruptionNotification: *const AnyObject;
     static AVAudioSessionRouteChangeNotification: *const AnyObject;
     static AVAudioSessionMediaServicesWereResetNotification: *const AnyObject;
+}
+
+#[link(name = "UIKit", kind = "framework")]
+unsafe extern "C" {
+    static UIApplicationDidEnterBackgroundNotification: *const AnyObject;
+    static UIApplicationWillEnterForegroundNotification: *const AnyObject;
 }
 
 enum Event {
@@ -126,8 +138,12 @@ fn run(events: mpsc::Receiver<Event>) {
             silence.apply(event);
             if settle {
                 // Take in what else arrives meanwhile, then look once.
-                while let Ok(event) = events.recv_timeout(SETTLE) {
-                    silence.apply(event);
+                let deadline = Instant::now() + SETTLE;
+                while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+                    match events.recv_timeout(left) {
+                        Ok(event) => silence.apply(event),
+                        Err(_) => break,
+                    }
                 }
             }
         }
@@ -166,6 +182,7 @@ impl Silence {
         // A call, the ring, a recording or a voice message holds the
         // session and keeps the app running; the player may go on under
         // it, but the session is theirs.
+        let session = session_lock();
         let busy = session_busy();
         if !busy && !session_is_ours() {
             if !self.claimed {
@@ -180,6 +197,7 @@ impl Silence {
             }
             self.claimed = true;
         }
+        drop(session);
         if self.player.is_none() {
             self.player = make_player();
             if self.player.is_none() {
@@ -214,7 +232,11 @@ impl Silence {
             let _: () = unsafe { msg_send![&*player, stop] };
             tracing::info!("iOS background silence stopped");
         }
-        if !self.claimed || session_busy() {
+        if !self.claimed {
+            return;
+        }
+        let _session = session_lock();
+        if session_busy() {
             // A call or a voice message that goes on: the next nudge, when
             // it lets the session go, puts back what the silence found.
             return;
@@ -311,6 +333,16 @@ define_class!(
             nudge();
         }
 
+        #[unsafe(method(enteredBackground:))]
+        fn entered_background(&self, _note: *mut AnyObject) {
+            set_foreground(false);
+        }
+
+        #[unsafe(method(enteringForeground:))]
+        fn entering_foreground(&self, _note: *mut AnyObject) {
+            set_foreground(true);
+        }
+
         #[unsafe(method(servicesReset:))]
         fn services_reset(&self, _note: *mut AnyObject) {
             send(Event::Reset, false);
@@ -319,8 +351,9 @@ define_class!(
     }
 );
 
-/// Hears interruptions, route changes and media resets for the rest of
-/// the run (the observer is never released).
+/// Hears the app go to and come back from the background, interruptions,
+/// route changes and media resets for the rest of the run (the observer is
+/// never released).
 fn observe_audio_session() {
     autoreleasepool(|_| {
         let Some(center_class) = AnyClass::get(c"NSNotificationCenter") else {
@@ -336,7 +369,15 @@ fn observe_audio_session() {
             if center.is_null() {
                 return;
             }
-            let names: [(*const AnyObject, Sel); 3] = [
+            let names: [(*const AnyObject, Sel); 5] = [
+                (
+                    UIApplicationDidEnterBackgroundNotification,
+                    sel!(enteredBackground:),
+                ),
+                (
+                    UIApplicationWillEnterForegroundNotification,
+                    sel!(enteringForeground:),
+                ),
                 (
                     AVAudioSessionInterruptionNotification,
                     sel!(sessionChanged:),

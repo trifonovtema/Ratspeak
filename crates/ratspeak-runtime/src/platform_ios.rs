@@ -29,7 +29,10 @@ pub fn bluetooth_authorization() -> &'static str {
 /// Process-local ownership of the iOS audio session used by LXST calls and
 /// voice memos. CPAL configures the RemoteIO audio unit, but deliberately does
 /// not configure AVAudioSession; iOS' default session is playback-only.
-pub struct VoiceAudioSessionGuard;
+pub struct VoiceAudioSessionGuard {
+    /// This fork: made only by `hold_voice_session`, which counts it.
+    _counted: (),
+}
 
 /// Exact owner of a playback-only audio session used by native voice-message
 /// output. The lease check in `Drop` prevents delayed teardown from
@@ -43,6 +46,20 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 /// This fork: how many `VoiceAudioSessionGuard`s (calls, recordings) hold the
 /// session, so the background silence leaves it to them (keep_running.rs).
 static VOICE_AUDIO_SESSIONS: AtomicUsize = AtomicUsize::new(0);
+
+/// This fork: one change of the shared `AVAudioSession` at a time. The
+/// background silence (keep_running.rs) checks who holds the session and
+/// acts on it under this lock; a call, a recording, the ring and a voice
+/// message claim and release it under the same lock, so the silence never
+/// sees a session half taken. Always taken before `RING_SESSION` and
+/// `MEMO_SAVED_SESSION`.
+static AUDIO_SESSION_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn session_lock() -> std::sync::MutexGuard<'static, ()> {
+    AUDIO_SESSION_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 /// Exact process-local owner of the native playback-only AVAudioSession. Zero
 /// means there is no playback lease. A delayed worker stop may release only
@@ -72,9 +89,10 @@ impl VoiceAudioSessionGuard {
 fn hold_voice_session(
     configure: impl FnOnce() -> Result<(), String>,
 ) -> Result<VoiceAudioSessionGuard, String> {
+    let _session = session_lock();
     VOICE_AUDIO_SESSIONS.fetch_add(1, Ordering::AcqRel);
     match configure() {
-        Ok(()) => Ok(VoiceAudioSessionGuard),
+        Ok(()) => Ok(VoiceAudioSessionGuard { _counted: () }),
         Err(error) => {
             VOICE_AUDIO_SESSIONS.fetch_sub(1, Ordering::AcqRel);
             Err(error)
@@ -303,6 +321,7 @@ fn restore_session(saved: SavedSession) {
 
 impl Drop for VoiceAudioSessionGuard {
     fn drop(&mut self) {
+        let _session = session_lock();
         VOICE_AUDIO_SESSIONS.fetch_sub(1, Ordering::AcqRel);
         deactivate_voice_audio_session();
     }
@@ -444,6 +463,8 @@ pub fn activate_voice_memo_playback_session(
     if lease_id == 0 {
         return Err("Voice message playback lease is invalid".to_string());
     }
+    // This fork: the silence must not take the session halfway.
+    let _session = session_lock();
     if route != MemoOutput::Media {
         return activate_routed_memo_playback(lease_id, route == MemoOutput::Speaker);
     }
@@ -546,10 +567,13 @@ fn activate_routed_memo_playback(lease_id: u64, speaker: bool) -> Result<(), Str
 /// Release playback only when this process still owns the playback lease.
 /// Calls and capture clear the lease before replacing the AVAudioSession.
 pub fn deactivate_voice_memo_playback_session(lease_id: u64) -> bool {
-    if lease_id == 0
-        || VOICE_MEMO_PLAYBACK_SESSION_ACTIVE
-            .compare_exchange(lease_id, 0, Ordering::AcqRel, Ordering::Acquire)
-            .is_err()
+    if lease_id == 0 || VOICE_MEMO_PLAYBACK_SESSION_ACTIVE.load(Ordering::Acquire) != lease_id {
+        return false;
+    }
+    let _session = session_lock();
+    if VOICE_MEMO_PLAYBACK_SESSION_ACTIVE
+        .compare_exchange(lease_id, 0, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
     {
         return false;
     }

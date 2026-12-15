@@ -12492,8 +12492,8 @@ fn the_iphone_keeps_running_in_the_background() {
     assert!(plist.contains("<string>audio</string>"));
     let lib = read("src-tauri/src/lib.rs");
     assert!(lib.contains("commands::alerts::keep_running,"));
-    assert!(lib.contains("ratspeak_tauri::keep_running::set_foreground(false);"));
-    assert!(lib.contains("ratspeak_tauri::keep_running::set_foreground(true);"));
+    // Not on Tao's Suspended, which Control Center over the open app sends.
+    assert!(!lib.contains("keep_running::set_foreground"));
     assert!(
         lib.contains(
             "ratspeak_tauri::keep_running::set_enabled(ratspeak_tauri::keep_running::load("
@@ -12507,6 +12507,10 @@ fn the_iphone_keeps_running_in_the_background() {
     assert!(silence.contains("options: MIX_WITH_OTHERS,"));
     assert!(silence.contains("setNumberOfLoops: -1isize"));
     assert!(silence.contains("AVAudioSessionInterruptionNotification"));
+    assert!(silence.contains("UIApplicationDidEnterBackgroundNotification"));
+    assert!(silence.contains("let session = session_lock();"));
+    let alert = read("crates/ratspeak-runtime/src/platform_ios/alert.rs");
+    assert!(alert.contains("let _session = super::session_lock();"));
     let page = read("dashboard/static/js/keep_running.js");
     assert!(page.contains("window.RS.invoke('keep_running', { args: { on: !!on } })"));
 }

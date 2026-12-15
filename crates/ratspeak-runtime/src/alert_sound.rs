@@ -211,11 +211,73 @@ pub(crate) fn stop_ring() {
     crate::platform_ios::alert::stop_ring();
 }
 
-/// Whether the app rings by itself now.
+/// Asks for the ring without waiting for it: a thread of its own starts and
+/// stops it in the order asked, so the call's async code never waits on the
+/// audio session (starting can take up to 3 s, stopping joins the ring).
+pub(crate) fn request_ring(link: Option<[u8; 16]>) {
+    #[cfg(target_os = "ios")]
+    {
+        RING_PENDING.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        if !ring_control(Some(link)) {
+            RING_PENDING.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+        }
+    }
+    #[cfg(not(target_os = "ios"))]
+    let _ = link;
+}
+
+/// Asks the ring to stop, after whatever was asked before.
+pub(crate) fn request_ring_stop() {
+    #[cfg(target_os = "ios")]
+    ring_control(None);
+}
+
+/// Ring starts asked for and not done yet.
+#[cfg(target_os = "ios")]
+static RING_PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// `Some(link)` starts the ring, `None` stops it.
+#[cfg(target_os = "ios")]
+type RingRequest = Option<Option<[u8; 16]>>;
+
+#[cfg(target_os = "ios")]
+static RING_CONTROL: std::sync::Mutex<Option<std::sync::mpsc::Sender<RingRequest>>> =
+    std::sync::Mutex::new(None);
+
+#[cfg(target_os = "ios")]
+fn ring_control(request: RingRequest) -> bool {
+    let Ok(mut slot) = RING_CONTROL.lock() else {
+        return false;
+    };
+    if slot.is_none() {
+        let (tx, rx) = std::sync::mpsc::channel::<RingRequest>();
+        let spawned = std::thread::Builder::new()
+            .name("ratspeak-ring-control".into())
+            .spawn(move || {
+                for request in rx {
+                    match request {
+                        Some(link) => {
+                            start_ring(link);
+                            RING_PENDING.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+                        }
+                        None => stop_ring(),
+                    }
+                }
+            });
+        if spawned.is_err() {
+            return false;
+        }
+        *slot = Some(tx);
+    }
+    slot.as_ref().is_some_and(|tx| tx.send(request).is_ok())
+}
+
+/// Whether the app rings by itself now, or is about to.
 pub(crate) fn ringing() -> bool {
     #[cfg(target_os = "ios")]
     {
-        crate::platform_ios::alert::ringing()
+        RING_PENDING.load(std::sync::atomic::Ordering::Acquire) > 0
+            || crate::platform_ios::alert::ringing()
     }
     #[cfg(not(target_os = "ios"))]
     {

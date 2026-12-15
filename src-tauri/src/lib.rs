@@ -1781,18 +1781,11 @@ pub fn run() {
             tauri::RunEvent::WindowEvent {
                 event: tauri::WindowEvent::Suspended,
                 ..
-            } => {
-                // This fork: the silence starts as the app leaves the screen.
-                ratspeak_tauri::keep_running::set_foreground(false);
-                mobile_native::submit_lifecycle(false)
-            }
+            } => mobile_native::submit_lifecycle(false),
             tauri::RunEvent::WindowEvent {
                 event: tauri::WindowEvent::Resumed | tauri::WindowEvent::Focused(true),
                 ..
-            } => {
-                ratspeak_tauri::keep_running::set_foreground(true);
-                mobile_native::submit_lifecycle(true)
-            }
+            } => mobile_native::submit_lifecycle(true),
             _ => {}
         }
 

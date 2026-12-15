@@ -54,7 +54,9 @@ pub fn set_enabled(on: bool) {
     let _ = on;
 }
 
-/// The app left the screen (`false`) or came back (`true`).
+/// The app went to the background (`false`) or came back (`true`). The
+/// iPhone hears this itself from `UIApplication`; this is for a caller
+/// that knows better.
 pub fn set_foreground(foreground: bool) {
     #[cfg(target_os = "ios")]
     crate::platform_ios::keep_running::set_foreground(foreground);
