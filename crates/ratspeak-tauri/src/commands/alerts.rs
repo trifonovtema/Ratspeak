@@ -25,3 +25,38 @@ pub async fn message_alert(state: State<'_, Arc<AppState>>) -> AppResult<Value> 
         .unwrap_or(false);
     Ok(json!({ "played": played }))
 }
+
+#[derive(Default, serde::Deserialize)]
+pub struct KeepRunningArgs {
+    /// Turns "Keep running in the background" on or off; left out, it only
+    /// answers.
+    #[serde(default)]
+    pub on: Option<bool>,
+}
+
+/// Settings › Notifications, on the iPhone: `{supported, on}`. With `on`
+/// it stores the choice and applies it at once
+/// (`ratspeak_runtime::keep_running`). Elsewhere `supported` is false and
+/// nothing is stored.
+#[tauri::command]
+pub async fn keep_running(
+    state: State<'_, Arc<AppState>>,
+    args: Option<KeepRunningArgs>,
+) -> AppResult<Value> {
+    use ratspeak_runtime::keep_running;
+
+    let change = args.unwrap_or_default().on;
+    if !keep_running::supported() {
+        return Ok(json!({ "supported": false, "on": false }));
+    }
+    let on = crate::db::spawn_db(state.db.clone(), move |pool| {
+        if let Some(on) = change {
+            keep_running::store(&pool, on);
+        }
+        keep_running::load(&pool)
+    })
+    .await
+    .map_err(|_| crate::error::AppError::internal("Background setting unavailable"))?;
+    keep_running::set_enabled(on);
+    Ok(json!({ "supported": true, "on": on }))
+}

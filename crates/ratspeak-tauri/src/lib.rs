@@ -25,6 +25,8 @@ pub use ratspeak_db as db;
 pub use ratspeak_db::static_nodes;
 #[cfg(target_os = "ios")]
 pub use ratspeak_runtime::platform_ios;
+// This fork: background silence keeps the iPhone app running.
+pub use ratspeak_runtime::keep_running;
 #[cfg(not(any(target_os = "ios", target_os = "android")))]
 pub use ratspeak_runtime::shutdown_ble_peer_for_exit;
 #[cfg(feature = "lxst-voice")]

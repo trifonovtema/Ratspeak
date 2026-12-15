@@ -24,6 +24,7 @@ pub mod image_attachment;
 mod inbound_admission;
 pub mod interface_detach;
 pub mod interface_lifecycle;
+pub mod keep_running; // This fork: the iPhone keeps running in the background.
 mod link_accounting;
 pub mod location;
 pub mod lxmf;

@@ -12480,3 +12480,33 @@ fn the_iphone_rings_calls_and_sounds_messages_natively() {
     assert!(ringtones.contains("RS.invoke('voice_ringtone', { args: { play: !!play } })"));
     assert!(ringtones.contains("window.RS.invoke('message_alert')"));
 }
+
+// This fork: the iPhone keeps running off the screen by looping silence,
+// unless Settings › Notifications turns it off
+// (crates/ratspeak-runtime/src/keep_running.rs).
+#[test]
+fn the_iphone_keeps_running_in_the_background() {
+    let root = repo_root();
+    let read = |path: &str| read_source(root.join(path)).expect(path);
+    let plist = read("src-tauri/gen/apple/ratspeak_iOS/Info.plist");
+    assert!(plist.contains("<string>audio</string>"));
+    let lib = read("src-tauri/src/lib.rs");
+    assert!(lib.contains("commands::alerts::keep_running,"));
+    assert!(lib.contains("ratspeak_tauri::keep_running::set_foreground(false);"));
+    assert!(lib.contains("ratspeak_tauri::keep_running::set_foreground(true);"));
+    assert!(
+        lib.contains(
+            "ratspeak_tauri::keep_running::set_enabled(ratspeak_tauri::keep_running::load("
+        )
+    );
+    let ios = read("crates/ratspeak-runtime/src/platform_ios.rs");
+    assert!(ios.contains("pub mod keep_running;"));
+    assert!(ios.contains("keep_running::nudge();"));
+    assert!(ios.contains("hold_voice_session(|| configure_voice_audio_session(0))"));
+    let silence = read("crates/ratspeak-runtime/src/platform_ios/keep_running.rs");
+    assert!(silence.contains("options: MIX_WITH_OTHERS,"));
+    assert!(silence.contains("setNumberOfLoops: -1isize"));
+    assert!(silence.contains("AVAudioSessionInterruptionNotification"));
+    let page = read("dashboard/static/js/keep_running.js");
+    assert!(page.contains("window.RS.invoke('keep_running', { args: { on: !!on } })"));
+}

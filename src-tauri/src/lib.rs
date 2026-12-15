@@ -1487,6 +1487,7 @@ pub fn run() {
                 #[cfg(feature = "lxst-voice")] // This fork: the iPhone rings an incoming call itself.
                 ratspeak_tauri::commands::voice_radio::voice_ringtone,
                 ratspeak_tauri::commands::alerts::message_alert, // This fork: the iPhone's message sound.
+                ratspeak_tauri::commands::alerts::keep_running, // This fork: the iPhone keeps running in the background.
                 #[cfg(feature = "lxst-voice")]
                 ratspeak_tauri::commands::voice::voice_memo_start,
                 ratspeak_tauri::commands::voice::voice_memo_format,
@@ -1594,6 +1595,11 @@ pub fn run() {
                 app.manage(std::sync::Arc::clone(state));
                 #[cfg(any(target_os = "android", target_os = "ios"))]
                 mobile_native::install(state);
+                // This fork: background silence keeps the iPhone app running.
+                #[cfg(target_os = "ios")]
+                ratspeak_tauri::keep_running::set_enabled(ratspeak_tauri::keep_running::load(
+                    &state.db,
+                ));
             }
 
             // Programmatic window construction so we can attach on_download.
@@ -1775,11 +1781,18 @@ pub fn run() {
             tauri::RunEvent::WindowEvent {
                 event: tauri::WindowEvent::Suspended,
                 ..
-            } => mobile_native::submit_lifecycle(false),
+            } => {
+                // This fork: the silence starts as the app leaves the screen.
+                ratspeak_tauri::keep_running::set_foreground(false);
+                mobile_native::submit_lifecycle(false)
+            }
             tauri::RunEvent::WindowEvent {
                 event: tauri::WindowEvent::Resumed | tauri::WindowEvent::Focused(true),
                 ..
-            } => mobile_native::submit_lifecycle(true),
+            } => {
+                ratspeak_tauri::keep_running::set_foreground(true);
+                mobile_native::submit_lifecycle(true)
+            }
             _ => {}
         }
 

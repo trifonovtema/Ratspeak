@@ -138,7 +138,8 @@ ratspeak/
 | About and support | Settings > About checks the fork's site for updates, never upstream's GitHub, and links to the fork's site and source, then the original project; Support and safety is the fork's own page, the other policies say above upstream's text that this is an unofficial build; support mail and channel reports go to the fork's maintainer; see [About and support](#about-and-support) | `dashboard/static/js/fork_config.js` |
 | Voice over LoRa | a Radio call beside every Call: Codec2 700C push-to-talk that fits a LoRa channel, with "Peer is talking", a 10 s countdown, Space to talk and a diagnostics line; a call ended from the other side says "Peer hung up" or "Connection lost" (needs our rsLXST fork, which also fixes a radio caller that sent and heard nothing); Codec2 calls buffer a second of speech or more; Settings › Voice picks the codec of voice messages (Opus by default, Auto, or Codec2 700C to 3200, also from a long press on the microphone), of Calls (Opus, Codec2 3200 or 1600) and of Radio calls (Codec2 700C, 1200 or 1300, 400 ms to 1.2 s a packet); a Call to someone reached over a LoRa radio offers a Radio call instead, and one that arrives over a radio is declined (needs our rsLXST fork); see [Voice over LoRa](#voice-over-lora) and [Settings › Voice](#settings--voice) | `crates/ratspeak-runtime/src/voice/lora.rs` (and `lora/`), `crates/ratspeak-runtime/src/voice/guard.rs`, `crates/ratspeak-runtime/src/voice/settings.rs`, `crates/ratspeak-runtime/src/voice_memo/compact.rs`, `crates/ratspeak-tauri/src/commands/voice_radio.rs`, `dashboard/static/js/voice_radio.js`, `dashboard/static/js/voice_memo_format.js`, `dashboard/static/js/voice_settings.js` |
 | Speaker or earpiece | on a phone, a button during a Call, a Radio call and a playing voice message puts the sound on the loud speaker or the earpiece; a Call starts at the ear, a Radio call and a voice message out loud, or as last chosen for each; headphones and Bluetooth take the sound, and the button can still force the speaker; calls and voice messages play louder, levelled and limited ([Loudness](#loudness)); answering or starting a call opens its chat ([A call runs in its chat](#a-call-runs-in-its-chat)); see [Speaker or earpiece](#speaker-or-earpiece) | `crates/ratspeak-runtime/src/voice/route.rs`, `crates/ratspeak-runtime/src/platform_ios.rs`, `RatspeakAudioRoute.kt`, `dashboard/static/js/voice_route.js` |
-| Ringing on the iPhone | an incoming Call or Radio call rings like a phone call, with vibration, on the loud speaker and with the silent switch on, open or in the background while iOS keeps the app running, until it is answered, declined or ends; in the background a notification "Incoming call from …" goes with it and goes away with the call; a message outside the open chat sounds and vibrates with the app open, and its notification has a sound; see [Ringing and alerts on the iPhone](#ringing-and-alerts-on-the-iphone) | `crates/ratspeak-runtime/src/alert_sound.rs`, `crates/ratspeak-runtime/src/platform_ios/alert.rs`, `crates/ratspeak-runtime/src/voice/ring.rs`, `dashboard/static/js/voice_ringtones.js` |
+| Ringing on the iPhone | an incoming Call or Radio call rings like a phone call, with vibration, on the loud speaker and with the silent switch on, open or in the background while iOS keeps the app running (see Keeping running on the iPhone), until it is answered, declined or ends; in the background a notification "Incoming call from …" goes with it and goes away with the call; a message outside the open chat sounds and vibrates with the app open, and its notification has a sound; see [Ringing and alerts on the iPhone](#ringing-and-alerts-on-the-iphone) | `crates/ratspeak-runtime/src/alert_sound.rs`, `crates/ratspeak-runtime/src/platform_ios/alert.rs`, `crates/ratspeak-runtime/src/voice/ring.rs`, `dashboard/static/js/voice_ringtones.js` |
+| Keeping running on the iPhone | the app keeps running off the screen, so calls ring and messages alert with it closed: it loops silence while in the background, mixed with other apps' sound; Settings › Notifications › Keep running in the background, on by default; see [Keeping the iPhone app running in the background](#keeping-the-iphone-app-running-in-the-background) | `crates/ratspeak-runtime/src/keep_running.rs`, `crates/ratspeak-runtime/src/platform_ios/keep_running.rs`, `dashboard/static/js/keep_running.js` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -403,13 +404,40 @@ page stops in the background. The fork rings natively instead:
   On the iPhone it asks again at a later start while iOS still reports the
   question unanswered; iOS shows it only once.
 
-What it cannot do: iOS suspends an app in the background a few seconds
-after it stops playing sound, unless something keeps it running (a
-Bluetooth board connected, location sharing, a call). A suspended app
-receives nothing over Wi-Fi or TCP, so no call rings and no message is
-notified until it is opened. Ringing a suspended app would need CallKit
-with VoIP push (PushKit) from a push server, which Reticulum has not;
-not done.
+### Keeping the iPhone app running in the background
+
+iOS suspends an app a few seconds after it leaves the screen unless
+something keeps it running (a Bluetooth board connected, location
+sharing, a call or sound playing). A suspended app receives nothing over
+Wi-Fi or TCP, so no call rings and no message is notified until it is
+opened. Waking it would need CallKit with VoIP push (PushKit) from a push
+server, which Reticulum has not.
+
+So the fork keeps it running: Settings › Notifications › **Keep running
+in the background**, on the iPhone only and on by default
+(`fork_keep_running`, command `keep_running`). While the app is off the
+screen a thread of its own loops one second of silence through an
+`AVAudioPlayer` on a `Playback` session that mixes with other apps
+(`platform_ios/keep_running.rs`), under the `audio` background mode the
+app already declares:
+
+- music in other apps goes on, and no "Now Playing" appears;
+- a call, a recording, the ring or a voice message takes the session as
+  before (they keep the app running themselves); when it lets the session
+  go (`deactivate_voice_audio_session`) the silence starts again at once,
+  and every 2 s it checks that the silence still plays;
+- an interruption (a phone call, an app that takes the audio for itself),
+  a route change or a reset of the media services is heard
+  (`AVAudioSession` notifications) and the silence started again once iOS
+  allows it;
+- back on the screen it stops and puts back the session it found.
+
+What it costs and cannot do: more battery, since the network stays awake.
+An app swiped away in the app switcher, a restarted phone or an app iOS
+ends for memory stays stopped until it is opened again. Off the iPhone
+nothing changes: Android keeps its foreground service, a computer runs
+anyway. An app built this way would not pass App Store review; this fork
+is installed by hand.
 
 ## Android
 
@@ -880,4 +908,4 @@ less commit to carry.
 | Messages stay "sending" over LoRa | boards on different radio settings, or no board connected | check settings on every device; the firmware guide's Debugging section |
 | `make ios`: "No iPhone found" | cable, lock, trust | unlock, Trust, Developer Mode |
 | iPhone app does not open after a week | free-team profile expired | `make ios` |
-| iPhone: no ring or notification in the background | iOS suspended the app (no board on Bluetooth, no location share), or notifications are off | keep a board connected or the app open; allow notifications in iOS Settings; see [Ringing and alerts on the iPhone](#ringing-and-alerts-on-the-iphone) |
+| iPhone: no ring or notification in the background | the app was swiped away or the phone restarted, "Keep running in the background" is off, or notifications are off | open the app once; turn the setting on in Settings › Notifications; allow notifications in iOS Settings; see [Keeping the iPhone app running in the background](#keeping-the-iphone-app-running-in-the-background) |

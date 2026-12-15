@@ -1,5 +1,7 @@
 // This fork: the incoming-call ring and the message sound (alert_sound.rs).
 pub mod alert;
+// This fork: background silence that keeps the app running (keep_running.rs).
+pub mod keep_running;
 
 /// Probe CoreBluetooth authorization without triggering the system prompt.
 /// Returns `CBManagerAuthorization` as a string (iOS 13.1+).
@@ -36,7 +38,11 @@ pub struct VoiceMemoPlaybackSessionGuard {
     lease_id: u64,
 }
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+/// This fork: how many `VoiceAudioSessionGuard`s (calls, recordings) hold the
+/// session, so the background silence leaves it to them (keep_running.rs).
+static VOICE_AUDIO_SESSIONS: AtomicUsize = AtomicUsize::new(0);
 
 /// Exact process-local owner of the native playback-only AVAudioSession. Zero
 /// means there is no playback lease. A delayed worker stop may release only
@@ -45,8 +51,7 @@ static VOICE_MEMO_PLAYBACK_SESSION_ACTIVE: AtomicU64 = AtomicU64::new(0);
 
 impl VoiceAudioSessionGuard {
     pub fn activate() -> Result<Self, String> {
-        configure_voice_audio_session(0)?;
-        Ok(Self)
+        hold_voice_session(|| configure_voice_audio_session(0))
     }
 
     /// This fork: a call starts on the loud speaker or at the ear
@@ -54,9 +59,26 @@ impl VoiceAudioSessionGuard {
     /// A Radio call (`radio`) plays without voice-chat processing
     /// (`call_mode`).
     pub fn activate_call(speaker: bool, radio: bool) -> Result<Self, String> {
-        configure_voice_audio_session_mode(call_category_options(speaker), call_mode(radio))?;
+        let guard = hold_voice_session(|| {
+            configure_voice_audio_session_mode(call_category_options(speaker), call_mode(radio))
+        })?;
         let _ = override_output_port(false);
-        Ok(Self)
+        Ok(guard)
+    }
+}
+
+/// This fork: counts the guard before the session changes, so the
+/// background silence never takes it back halfway (keep_running.rs).
+fn hold_voice_session(
+    configure: impl FnOnce() -> Result<(), String>,
+) -> Result<VoiceAudioSessionGuard, String> {
+    VOICE_AUDIO_SESSIONS.fetch_add(1, Ordering::AcqRel);
+    match configure() {
+        Ok(()) => Ok(VoiceAudioSessionGuard),
+        Err(error) => {
+            VOICE_AUDIO_SESSIONS.fetch_sub(1, Ordering::AcqRel);
+            Err(error)
+        }
     }
 }
 
@@ -281,6 +303,7 @@ fn restore_session(saved: SavedSession) {
 
 impl Drop for VoiceAudioSessionGuard {
     fn drop(&mut self) {
+        VOICE_AUDIO_SESSIONS.fetch_sub(1, Ordering::AcqRel);
         deactivate_voice_audio_session();
     }
 }
@@ -564,4 +587,6 @@ fn deactivate_voice_audio_session() {
             error: &mut error
         ];
     }
+    // This fork: the background silence takes the session back, if it plays.
+    keep_running::nudge();
 }

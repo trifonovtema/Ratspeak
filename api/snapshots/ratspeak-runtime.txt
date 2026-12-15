@@ -1547,6 +1547,13 @@ pub const ratspeak_runtime::interface_lifecycle::CONFIG_GROUPS: [&str; 6]
 pub const ratspeak_runtime::interface_lifecycle::INTERFACES_OFF_SETTING: &str
 pub const ratspeak_runtime::interface_lifecycle::PAUSED_ALL_SETTING: &str
 pub fn ratspeak_runtime::interface_lifecycle::config_enabled(&serde_json::value::Value, &str) -> core::option::Option<bool>
+pub mod ratspeak_runtime::keep_running
+pub const ratspeak_runtime::keep_running::SETTING: &str
+pub fn ratspeak_runtime::keep_running::load(&ratspeak_db::db::DbPool) -> bool
+pub fn ratspeak_runtime::keep_running::set_enabled(bool)
+pub fn ratspeak_runtime::keep_running::set_foreground(bool)
+pub fn ratspeak_runtime::keep_running::store(&ratspeak_db::db::DbPool, bool)
+pub fn ratspeak_runtime::keep_running::supported() -> bool
 pub mod ratspeak_runtime::location
 pub enum ratspeak_runtime::location::LocationPrecision
 pub ratspeak_runtime::location::LocationPrecision::Approximate
