@@ -4,6 +4,8 @@ pub enum NativeNotificationKind {
     Channel,
     Game,
     Call,
+    /// This fork: a contact's SOS; Android gives it an alarm of its own.
+    Sos,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,6 +79,22 @@ impl NativeNotification {
     }
 }
 
+impl NativeNotification {
+    /// This fork: a contact's new SOS. It shows what a message's alert
+    /// shows (`with_preview`), with a sound of its own where there is one.
+    pub fn sos(
+        title: impl Into<String>,
+        body: impl Into<String>,
+        thread_id: impl Into<String>,
+        notification_id: i32,
+    ) -> Self {
+        Self {
+            kind: NativeNotificationKind::Sos,
+            ..Self::message(title, body, thread_id, notification_id)
+        }
+    }
+}
+
 pub trait NativeNotifier: Send + Sync {
     fn notify(&self, notification: NativeNotification);
     /// Removes every alert this app still shows, where the platform allows.
@@ -127,10 +145,10 @@ pub fn with_preview(
     mut notification: NativeNotification,
     preview: NotificationPreview,
 ) -> NativeNotification {
-    use NativeNotificationKind::{Call, Channel, Game, Message};
+    use NativeNotificationKind::{Call, Channel, Game, Message, Sos};
     match (preview, &notification.kind) {
         (NotificationPreview::NameAndMessage, _) | (_, Call) => {}
-        (NotificationPreview::NameOnly, Message | Channel) => {
+        (NotificationPreview::NameOnly, Message | Channel | Sos) => {
             notification.body = "New message".into();
         }
         (NotificationPreview::NameOnly, Game) => {}
@@ -171,13 +189,14 @@ mod tests {
 
     #[test]
     fn alerts_show_what_the_preview_allows() {
-        use NativeNotificationKind::{Call, Channel, Game, Message};
+        use NativeNotificationKind::{Call, Channel, Game, Message, Sos};
         use NotificationPreview::{NameAndMessage, NameOnly, Neither};
         let full = ("Message from Alice".to_string(), "meet at noon".to_string());
-        for kind in [Message, Channel, Game, Call] {
+        for kind in [Message, Channel, Game, Call, Sos] {
             assert_eq!(shown(kind, NameAndMessage), full);
         }
-        for kind in [Message, Channel] {
+        // An SOS hides what a message hides.
+        for kind in [Message, Channel, Sos] {
             assert_eq!(
                 shown(kind.clone(), NameOnly),
                 ("Message from Alice".into(), "New message".into())

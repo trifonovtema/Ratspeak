@@ -156,6 +156,8 @@ fn android_notification_payload(notification: &NativeNotification) -> Result<Str
         | ratspeak_core::NativeNotificationKind::Channel
         | ratspeak_core::NativeNotificationKind::Game => "ratspeak_messages",
         ratspeak_core::NativeNotificationKind::Call => "ratspeak_calls",
+        // This fork: an alarm sound of its own (RatspeakNotifications.kt).
+        ratspeak_core::NativeNotificationKind::Sos => "ratspeak_sos",
     };
     // Normal notification text is already abbreviated by the runtime's privacy
     // policy. These outer bounds also protect the JNI/Binder boundary against
@@ -390,6 +392,11 @@ mod tests {
         let payload: serde_json::Value =
             serde_json::from_str(&android_notification_payload(&call).unwrap()).unwrap();
         assert_eq!(payload["channel"], "ratspeak_calls");
+        let sos = NativeNotification::sos("SOS from Alice", "Needs help.", &route, 5_000_001);
+        let payload: serde_json::Value =
+            serde_json::from_str(&android_notification_payload(&sos).unwrap()).unwrap();
+        assert_eq!(payload["channel"], "ratspeak_sos");
+        assert_eq!(payload["route"], route);
     }
 
     #[test]

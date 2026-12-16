@@ -4458,7 +4458,7 @@ fn log_output_stream_error(_err: cpal::StreamError) {
 }
 
 #[cfg(target_os = "android")]
-mod android_voice_audio {
+pub(crate) mod android_voice_audio {
     use std::sync::OnceLock;
 
     use jni::objects::{GlobalRef, JClass, JObject, JString, JValue};
@@ -4470,6 +4470,67 @@ mod android_voice_audio {
     const VOICE_MEMO_CLASS_NAME: &str = "org.ratspeak.android.RatspeakVoiceMemoAudio";
     // This fork: what plays now, for the speaker/earpiece control (voice/route.rs).
     const ROUTE_CLASS_NAME: &str = "org.ratspeak.android.RatspeakAudioRoute";
+    // This fork: the incoming ring, played from the app process (alert_sound.rs).
+    const ALERT_CLASS_NAME: &str = "org.ratspeak.android.RatspeakAlertSound";
+
+    /// Starts the incoming ring; true when it plays (or already did).
+    pub(crate) fn start_ring() -> bool {
+        with_env(|env| {
+            let class = find_app_class(env, ALERT_CLASS_NAME)?;
+            let context = get_app_context(env)?;
+            env.call_static_method(
+                class,
+                "startRing",
+                "(Landroid/content/Context;)Z",
+                &[JValue::Object(context)],
+            )
+            .and_then(|value| value.z())
+            .map_err(|e| {
+                clear_exception(env);
+                format!("RatspeakAlertSound.startRing: {e}")
+            })
+        })
+        .unwrap_or_else(|error| {
+            tracing::warn!(%error, "Android ring could not start");
+            false
+        })
+    }
+
+    /// Stops the incoming ring, if it plays.
+    pub(crate) fn stop_ring() {
+        let stopped = with_env(|env| {
+            let class = find_app_class(env, ALERT_CLASS_NAME)?;
+            let context = get_app_context(env)?;
+            env.call_static_method(
+                class,
+                "stopRing",
+                "(Landroid/content/Context;)V",
+                &[JValue::Object(context)],
+            )
+            .map(|_| ())
+            .map_err(|e| {
+                clear_exception(env);
+                format!("RatspeakAlertSound.stopRing: {e}")
+            })
+        });
+        if let Err(error) = stopped {
+            tracing::warn!(%error, "Android ring could not stop");
+        }
+    }
+
+    /// Whether the incoming ring plays now.
+    pub(crate) fn ring_playing() -> bool {
+        with_env(|env| {
+            let class = find_app_class(env, ALERT_CLASS_NAME)?;
+            env.call_static_method(class, "isRinging", "()Z", &[])
+                .and_then(|value| value.z())
+                .map_err(|e| {
+                    clear_exception(env);
+                    format!("RatspeakAlertSound.isRinging: {e}")
+                })
+        })
+        .unwrap_or(false)
+    }
     static APP_CLASS_LOADER: OnceLock<GlobalRef> = OnceLock::new();
 
     pub struct VoiceMemoAudioSessionGuard {

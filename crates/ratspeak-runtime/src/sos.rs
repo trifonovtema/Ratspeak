@@ -413,7 +413,7 @@ pub(crate) async fn keep_inbound_sos(
 /// The alert a new SOS raises while the app is in the background. It
 /// follows the message preview setting, as a message does.
 fn notification(label: &str, source_hash: &str) -> ratspeak_core::NativeNotification {
-    ratspeak_core::NativeNotification::message(
+    ratspeak_core::NativeNotification::sos(
         format!("SOS from {label}"),
         "Needs help. Open Ratspeak to see where.",
         format!("lxmf:{source_hash}"),

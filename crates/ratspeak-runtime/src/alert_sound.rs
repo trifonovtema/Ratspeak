@@ -16,10 +16,15 @@
 //! phone is set to silent) for a message that arrives while the app is open.
 //!
 //! The tones are synthesized here, the same notes `voice_ringtones.js` plays
-//! (no recorded or copyrighted sound). Elsewhere everything here is a no-op:
-//! Android rings through its own bridge, a computer through Web Audio.
+//! (no recorded or copyrighted sound).
+//!
+//! On Android the ring is native too (`RatspeakAlertSound.kt`, reached
+//! through `voice::android_voice_audio`): it plays from the app's process,
+//! not from the page, so it rings while the app is in the background or its
+//! window is gone. Elsewhere the ring is a no-op: a computer rings through
+//! Web Audio.
 
-// The tones and the ring are used by the iPhone only (and by tests).
+// The tones are used by the iPhone only (and by tests).
 #![cfg_attr(not(target_os = "ios"), allow(dead_code))]
 
 /// A note of a tone: when it starts, its pitch, length and loudness.
@@ -198,9 +203,37 @@ pub(crate) fn start_ring(link: Option<[u8; 16]>) -> bool {
     {
         crate::platform_ios::alert::start_ring(link)
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(target_os = "android")]
     {
         let _ = link;
+        android_ring::start()
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
+    {
+        let _ = link;
+        false
+    }
+}
+
+/// The Android ring lives with the voice audio's JNI (voice.rs); a build
+/// without voice has none.
+#[cfg(target_os = "android")]
+mod android_ring {
+    #[cfg(feature = "lxst-voice")]
+    pub(super) use crate::voice::android_voice_audio::{
+        ring_playing as playing, start_ring as start, stop_ring as stop,
+    };
+
+    #[cfg(not(feature = "lxst-voice"))]
+    pub(super) fn start() -> bool {
+        false
+    }
+
+    #[cfg(not(feature = "lxst-voice"))]
+    pub(super) fn stop() {}
+
+    #[cfg(not(feature = "lxst-voice"))]
+    pub(super) fn playing() -> bool {
         false
     }
 }
@@ -209,42 +242,44 @@ pub(crate) fn start_ring(link: Option<[u8; 16]>) -> bool {
 pub(crate) fn stop_ring() {
     #[cfg(target_os = "ios")]
     crate::platform_ios::alert::stop_ring();
+    #[cfg(target_os = "android")]
+    android_ring::stop();
 }
 
 /// Asks for the ring without waiting for it: a thread of its own starts and
 /// stops it in the order asked, so the call's async code never waits on the
 /// audio session (starting can take up to 3 s, stopping joins the ring).
 pub(crate) fn request_ring(link: Option<[u8; 16]>) {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "android"))]
     {
         RING_PENDING.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         if !ring_control(Some(link)) {
             RING_PENDING.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
         }
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     let _ = link;
 }
 
 /// Asks the ring to stop, after whatever was asked before.
 pub(crate) fn request_ring_stop() {
-    #[cfg(target_os = "ios")]
+    #[cfg(any(target_os = "ios", target_os = "android"))]
     ring_control(None);
 }
 
 /// Ring starts asked for and not done yet.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 static RING_PENDING: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 /// `Some(link)` starts the ring, `None` stops it.
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 type RingRequest = Option<Option<[u8; 16]>>;
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 static RING_CONTROL: std::sync::Mutex<Option<std::sync::mpsc::Sender<RingRequest>>> =
     std::sync::Mutex::new(None);
 
-#[cfg(target_os = "ios")]
+#[cfg(any(target_os = "ios", target_os = "android"))]
 fn ring_control(request: RingRequest) -> bool {
     let Ok(mut slot) = RING_CONTROL.lock() else {
         return false;
@@ -279,7 +314,11 @@ pub(crate) fn ringing() -> bool {
         RING_PENDING.load(std::sync::atomic::Ordering::Acquire) > 0
             || crate::platform_ios::alert::ringing()
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    {
+        RING_PENDING.load(std::sync::atomic::Ordering::Acquire) > 0 || android_ring::playing()
+    }
+    #[cfg(not(any(target_os = "ios", target_os = "android")))]
     {
         false
     }

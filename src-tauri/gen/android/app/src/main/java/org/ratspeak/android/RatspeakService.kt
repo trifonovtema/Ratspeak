@@ -26,6 +26,8 @@ class RatspeakService : Service() {
         const val CHANNEL_ID = "ratspeak_service"
         const val MSG_CHANNEL_ID = "ratspeak_messages"
         const val CALL_CHANNEL_ID = "ratspeak_calls"
+        // This fork: a contact's SOS, an alarm of its own (RatspeakNotifications).
+        const val SOS_CHANNEL_ID = "ratspeak_sos"
         const val NOTIFICATION_ID = 1
         const val ACTION_STOP = "STOP"
         private const val SERVICE_READY_TIMEOUT_MS = 1_500L
@@ -181,6 +183,7 @@ class RatspeakService : Service() {
         createNotificationChannel()
         createMessageNotificationChannel()
         createCallNotificationChannel()
+        createSosNotificationChannel()
         startForegroundTyped(microphoneCapture = false)
         publishReady(this)
         RatspeakPlatformSupervisor.start(this)
@@ -269,6 +272,13 @@ class RatspeakService : Service() {
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    private fun createSosNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getSystemService(NotificationManager::class.java)
+                .createNotificationChannel(RatspeakNotifications.sosChannel())
+        }
     }
 
     private fun buildNotification(peerCount: Int = -1): Notification {

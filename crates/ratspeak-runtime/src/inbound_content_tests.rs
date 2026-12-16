@@ -1069,6 +1069,11 @@ async fn a_verified_sos_raises_one_alarm_until_it_is_cancelled() {
         let alerts = notifier.0.lock().unwrap().clone();
         let sos_alert = alerts.iter().find(|n| n.title == "SOS from Friend");
         assert!(sos_alert.is_some(), "method={method}: {alerts:?}");
+        assert_eq!(
+            sos_alert.map(|n| &n.kind),
+            Some(&ratspeak_core::NativeNotificationKind::Sos),
+            "an SOS alarms as an SOS, not a message"
+        );
         assert_eq!(message_rows(&state), i64::from(!first.is_empty()));
 
         // The five-minute update is news, not a second alarm.

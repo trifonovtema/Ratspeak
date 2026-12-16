@@ -9,7 +9,10 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -31,7 +34,13 @@ object RatspeakNotifications {
     private val hashPattern = Regex("^[0-9a-f]{32}$")
     private val sessionPattern = Regex("^[0-9a-f]{16}$")
     private val roomPattern = Regex("^(?:[0-9a-f]{2}){1,256}$")
-    private val alertChannels = setOf(RatspeakService.MSG_CHANNEL_ID, RatspeakService.CALL_CHANNEL_ID)
+    private val alertChannels = setOf(
+        RatspeakService.MSG_CHANNEL_ID,
+        RatspeakService.CALL_CHANNEL_ID,
+        RatspeakService.SOS_CHANNEL_ID,
+    )
+    // This fork: an SOS alarm vibrates long, as the in-app alert does.
+    private val SOS_VIBRATION = longArrayOf(0L, 400L, 200L, 400L, 200L, 400L)
 
     @JvmStatic
     fun initialize(context: Context) {
@@ -63,6 +72,22 @@ object RatspeakNotifications {
                 shown.id != RatspeakService.NOTIFICATION_ID
             }
             if (alert) manager.cancel(shown.tag, shown.id)
+        }
+        SENT
+    } catch (_: Exception) {
+        DELIVERY_FAILED
+    }
+
+    /** This fork: withdraws the SOS alarms once the SOS is seen in the app. */
+    @JvmStatic
+    fun withdrawSos(context: Context): Int = try {
+        val manager = context.applicationContext.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            for (shown in manager.activeNotifications) {
+                if (shown.notification.channelId == RatspeakService.SOS_CHANNEL_ID) {
+                    manager.cancel(shown.tag, shown.id)
+                }
+            }
         }
         SENT
     } catch (_: Exception) {
@@ -110,19 +135,39 @@ object RatspeakNotifications {
                 context, id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
+            val call = payload.channel == RatspeakService.CALL_CHANNEL_ID
+            val sos = payload.channel == RatspeakService.SOS_CHANNEL_ID
             val builder = NotificationCompat.Builder(context, payload.channel)
                 .setContentTitle(payload.title)
                 .setContentText(payload.body)
                 .setAutoCancel(true)
                 .setOngoing(false)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setPriority(
+                    if (call || sos) NotificationCompat.PRIORITY_MAX
+                    else NotificationCompat.PRIORITY_DEFAULT
+                )
                 .setDefaults(Notification.DEFAULT_ALL)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setOnlyAlertOnce(true)
+                // This fork: a contact's alerts share one id, so every new
+                // message sounds; only an update of the same call stays quiet.
+                .setOnlyAlertOnce(call)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentIntent(pendingIntent)
+            if (call) {
+                builder.setCategory(NotificationCompat.CATEGORY_CALL)
+                    .setFullScreenIntent(pendingIntent, true)
+                // The app rings by itself (RatspeakAlertSound): no second sound.
+                if (RatspeakAlertSound.isRinging()) builder.setSilent(true)
+            }
+            if (sos) {
+                builder.setCategory(NotificationCompat.CATEGORY_ALARM)
+                    .setFullScreenIntent(pendingIntent, true)
+            }
             payload.route?.let { builder.setGroup(it) }
-            delivery.post(context, id, builder.build())
+            val notification = builder.build()
+            // An SOS repeats its alarm until it is seen (sos.js withdraws it).
+            if (sos) notification.flags = notification.flags or Notification.FLAG_INSISTENT
+            delivery.post(context, id, notification)
             SENT
         } catch (_: SecurityException) {
             PERMISSION_DENIED
@@ -136,6 +181,10 @@ object RatspeakNotifications {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(id) != null) return
+        if (id == RatspeakService.SOS_CHANNEL_ID) {
+            manager.createNotificationChannel(sosChannel())
+            return
+        }
         val calls = id == RatspeakService.CALL_CHANNEL_ID
         val channel = NotificationChannel(
             id, if (calls) "Calls" else "Messages", NotificationManager.IMPORTANCE_HIGH,
@@ -147,6 +196,29 @@ object RatspeakNotifications {
             }
         }
         manager.createNotificationChannel(channel)
+    }
+
+    /** This fork: the SOS channel, with the phone's alarm sound. */
+    @RequiresApi(Build.VERSION_CODES.O)
+    internal fun sosChannel(): NotificationChannel {
+        val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
+            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+        return NotificationChannel(
+            RatspeakService.SOS_CHANNEL_ID, "SOS", NotificationManager.IMPORTANCE_HIGH,
+        ).apply {
+            description = "A contact's SOS: loud until it is seen"
+            setSound(
+                sound,
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build(),
+            )
+            enableVibration(true)
+            vibrationPattern = SOS_VIBRATION
+            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+        }
     }
 
     internal fun notificationIntent(context: Context, route: String?): Intent {
@@ -177,7 +249,7 @@ object RatspeakNotifications {
             val channel = json.opt("channel") as? String ?: return null
             if (title.codePointCount(0, title.length) > 512 ||
                 body.codePointCount(0, body.length) > 2048 ||
-                channel !in setOf(RatspeakService.MSG_CHANNEL_ID, RatspeakService.CALL_CHANNEL_ID)
+                channel !in alertChannels
             ) return null
             val route = if (json.isNull("route")) null else json.opt("route") as? String ?: return null
             if (route != null && !validRoute(route)) return null

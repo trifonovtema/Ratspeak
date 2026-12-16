@@ -119,6 +119,174 @@ class MainActivity : TauriActivity() {
         // IllegalArgumentException on malformed input.
         private val BLE_MAC_RE = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
         private val BLE_OPERATION_RE = Regex("^[0-9A-Fa-f]{32}$")
+
+        /** This fork: the tones' rate, for the ring RatspeakAlertSound plays. */
+        internal const val TONE_SAMPLE_RATE = CALL_RINGTONE_SAMPLE_RATE
+
+        /** This fork: one round of a ring ("incoming", "outgoing") or the timeout cue, as PCM 16. */
+        internal fun callRingtonePcm(mode: String): ByteArray = buildNativeCallRingtonePcm(mode)
+
+        private fun callRingtoneSequenceMs(mode: String): Long {
+            return if (mode == "timeout") CALL_TIMEOUT_CUE_MS else CALL_RINGTONE_LOOP_MS
+        }
+
+        private fun callRingtoneNoteCount(mode: String): Int {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_FREQ_HZ.size
+                "timeout" -> CALL_TIMEOUT_CUE_FREQ_HZ.size
+                else -> CALL_RINGTONE_OUTGOING_FREQ_HZ.size
+            }
+        }
+
+        private fun callRingtoneNoteStartMs(mode: String, noteIndex: Int): Long {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_START_MS[noteIndex]
+                "timeout" -> CALL_TIMEOUT_CUE_START_MS[noteIndex]
+                else -> CALL_RINGTONE_OUTGOING_START_MS[noteIndex]
+            }
+        }
+
+        private fun callRingtoneNoteFrequency(mode: String, noteIndex: Int): Double {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_FREQ_HZ[noteIndex]
+                "timeout" -> CALL_TIMEOUT_CUE_FREQ_HZ[noteIndex]
+                else -> CALL_RINGTONE_OUTGOING_FREQ_HZ[noteIndex]
+            }
+        }
+
+        private fun callRingtoneNoteDurationMs(mode: String, noteIndex: Int): Long {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_DURATION_MS[noteIndex]
+                "timeout" -> CALL_TIMEOUT_CUE_DURATION_MS[noteIndex]
+                else -> CALL_RINGTONE_OUTGOING_DURATION_MS[noteIndex]
+            }
+        }
+
+        private fun callRingtoneNoteGain(mode: String, noteIndex: Int): Double {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_NOTE_GAIN[noteIndex]
+                "timeout" -> CALL_TIMEOUT_CUE_NOTE_GAIN[noteIndex]
+                else -> CALL_RINGTONE_OUTGOING_NOTE_GAIN[noteIndex]
+            }
+        }
+
+        private fun callRingtonePartials(mode: String): DoubleArray {
+            return if (mode == "incoming") CALL_RINGTONE_INCOMING_PARTIALS
+            else CALL_RINGTONE_OUTGOING_PARTIALS
+        }
+
+        private fun callRingtoneVolume(mode: String): Double {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_VOLUME
+                "timeout" -> CALL_TIMEOUT_CUE_VOLUME
+                else -> CALL_RINGTONE_OUTGOING_VOLUME
+            }
+        }
+
+        private fun callRingtoneGlideCents(mode: String): Double {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_GLIDE_CENTS
+                "timeout" -> CALL_TIMEOUT_CUE_GLIDE_CENTS
+                else -> CALL_RINGTONE_OUTGOING_GLIDE_CENTS
+            }
+        }
+
+        private fun callRingtoneAttackMs(mode: String): Long {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_ATTACK_MS
+                "timeout" -> CALL_TIMEOUT_CUE_ATTACK_MS
+                else -> CALL_RINGTONE_OUTGOING_ATTACK_MS
+            }
+        }
+
+        private fun callRingtoneReleaseMs(mode: String): Long {
+            return when (mode) {
+                "incoming" -> CALL_RINGTONE_INCOMING_RELEASE_MS
+                "timeout" -> CALL_TIMEOUT_CUE_RELEASE_MS
+                else -> CALL_RINGTONE_OUTGOING_RELEASE_MS
+            }
+        }
+
+        private fun buildNativeCallRingtonePcm(mode: String): ByteArray {
+            val volume = callRingtoneVolume(mode)
+            val partials = callRingtonePartials(mode)
+            val totalSamples = ((CALL_RINGTONE_SAMPLE_RATE * callRingtoneSequenceMs(mode)) / 1000L)
+                .toInt()
+                .coerceAtLeast(1)
+            val samples = DoubleArray(totalSamples)
+            for (noteIndex in 0 until callRingtoneNoteCount(mode)) {
+                mixNativeCallTone(
+                    samples,
+                    callRingtoneNoteStartMs(mode, noteIndex),
+                    callRingtoneNoteFrequency(mode, noteIndex),
+                    callRingtoneNoteDurationMs(mode, noteIndex),
+                    volume,
+                    callRingtoneNoteGain(mode, noteIndex),
+                    callRingtoneGlideCents(mode),
+                    callRingtoneAttackMs(mode),
+                    callRingtoneReleaseMs(mode),
+                    partials
+                )
+            }
+            return samplesToPcm16(samples)
+        }
+
+        private fun raisedCosine(progress: Double): Double {
+            val x = progress.coerceIn(0.0, 1.0)
+            return 0.5 - (0.5 * cos(PI * x))
+        }
+
+        private fun mixNativeCallTone(
+            output: DoubleArray,
+            startMs: Long,
+            freq: Double,
+            durationMs: Long,
+            volume: Double,
+            noteGain: Double,
+            glideCents: Double,
+            attackMs: Long,
+            releaseMs: Long,
+            partials: DoubleArray
+        ) {
+            val sampleCount = ((CALL_RINGTONE_SAMPLE_RATE * durationMs) / 1000L).toInt()
+            val startSample = ((CALL_RINGTONE_SAMPLE_RATE * startMs) / 1000L).toInt()
+            val attackDurationMs = attackMs.toDouble().coerceAtLeast(1.0)
+            val releaseDurationMs = releaseMs.toDouble().coerceAtLeast(1.0)
+            val secondPartialPhase = 0.35 * PI
+            val airPartialPhase = 0.10 * PI
+            var phase = 0.0
+            for (i in 0 until sampleCount) {
+                val outputIndex = startSample + i
+                if (outputIndex !in output.indices) break
+                val progress = if (sampleCount > 1) i.toDouble() / (sampleCount - 1).toDouble() else 0.0
+                val elapsedMs = (i.toDouble() * 1000.0) / CALL_RINGTONE_SAMPLE_RATE.toDouble()
+                val remainingMs = ((sampleCount - i - 1).toDouble() * 1000.0) /
+                    CALL_RINGTONE_SAMPLE_RATE.toDouble()
+                val instantFreq = freq * 2.0.pow((glideCents * progress) / 1200.0)
+                phase += (2.0 * PI * instantFreq) / CALL_RINGTONE_SAMPLE_RATE.toDouble()
+                var envelope = raisedCosine(elapsedMs / attackDurationMs)
+                if (remainingMs < releaseDurationMs) {
+                    envelope *= raisedCosine(remainingMs / releaseDurationMs)
+                }
+                val tone = (partials[0] * sin(phase)) +
+                    (partials[1] * sin((phase * 2.0) + secondPartialPhase)) +
+                    (partials[2] * sin((phase * 1.5) + airPartialPhase))
+                val sample = (tone * envelope * volume * noteGain)
+                    .coerceIn(-1.0, 1.0)
+                output[outputIndex] = (output[outputIndex] + sample).coerceIn(-1.0, 1.0)
+            }
+        }
+
+        private fun samplesToPcm16(samples: DoubleArray): ByteArray {
+            val bytes = ByteArray(samples.size * 2)
+            for (i in samples.indices) {
+                val shortValue = (samples[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
+                val offset = i * 2
+                bytes[offset] = (shortValue.toInt() and 0xff).toByte()
+                bytes[offset + 1] = ((shortValue.toInt() shr 8) and 0xff).toByte()
+            }
+            return bytes
+        }
     }
     private var webViewRef: WebView? = null
     private var webViewNativeReady = false
@@ -409,7 +577,9 @@ class MainActivity : TauriActivity() {
         RatspeakAndroidObservers.detach(this)
         // Ringtone is UI-owned. Rust-owned call and voice-memo sessions survive
         // Activity recreation and clean up only through their exact tokens.
-        stopNativeCallRingtone()
+        // This fork: so does the incoming ring (RatspeakAlertSound), which
+        // rings on with the window gone until the call stops ringing.
+        stopNativeCallRingtone(stopAppRing = false)
         RatspeakCallAudio.cancelInteractivePrime(this)
         if (!RatspeakCallAudio.isActive()) RatspeakVoiceAudio.stop()
         handler.removeCallbacksAndMessages(null)
@@ -632,6 +802,14 @@ class MainActivity : TauriActivity() {
 
     private fun startNativeCallRingtone(mode: String): Boolean {
         val normalizedMode = normalizedCallRingtoneMode(mode)
+        // This fork: the incoming ring is the app's, not this window's
+        // (RatspeakAlertSound); Rust may already ring it for the call.
+        if (normalizedMode == "incoming") {
+            if (callRingtoneMode != "incoming") stopNativeCallRingtone()
+            callRingtoneMode = normalizedMode
+            volumeControlStream = AudioManager.STREAM_RING
+            return RatspeakAlertSound.startRing(applicationContext)
+        }
         stopNativeCallRingtone()
         callRingtoneMode = normalizedMode
         callRingtoneGeneration++
@@ -651,8 +829,12 @@ class MainActivity : TauriActivity() {
         return started
     }
 
-    private fun stopNativeCallRingtone() {
+    private fun stopNativeCallRingtone(stopAppRing: Boolean = true) {
         callRingtoneGeneration++
+        // This fork: the page stopping an incoming ring stops the app's.
+        if (callRingtoneMode == "incoming" && stopAppRing) {
+            RatspeakAlertSound.stopRing(applicationContext)
+        }
         callRingtoneMode = null
         callRingtoneTrack?.let { track ->
             try { track.stop() } catch (_: Throwable) {}
@@ -832,87 +1014,6 @@ class MainActivity : TauriActivity() {
             ?: devices.firstOrNull { it.isSink && it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     }
 
-    private fun callRingtoneSequenceMs(mode: String): Long {
-        return if (mode == "timeout") CALL_TIMEOUT_CUE_MS else CALL_RINGTONE_LOOP_MS
-    }
-
-    private fun callRingtoneNoteCount(mode: String): Int {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_FREQ_HZ.size
-            "timeout" -> CALL_TIMEOUT_CUE_FREQ_HZ.size
-            else -> CALL_RINGTONE_OUTGOING_FREQ_HZ.size
-        }
-    }
-
-    private fun callRingtoneNoteStartMs(mode: String, noteIndex: Int): Long {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_START_MS[noteIndex]
-            "timeout" -> CALL_TIMEOUT_CUE_START_MS[noteIndex]
-            else -> CALL_RINGTONE_OUTGOING_START_MS[noteIndex]
-        }
-    }
-
-    private fun callRingtoneNoteFrequency(mode: String, noteIndex: Int): Double {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_FREQ_HZ[noteIndex]
-            "timeout" -> CALL_TIMEOUT_CUE_FREQ_HZ[noteIndex]
-            else -> CALL_RINGTONE_OUTGOING_FREQ_HZ[noteIndex]
-        }
-    }
-
-    private fun callRingtoneNoteDurationMs(mode: String, noteIndex: Int): Long {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_DURATION_MS[noteIndex]
-            "timeout" -> CALL_TIMEOUT_CUE_DURATION_MS[noteIndex]
-            else -> CALL_RINGTONE_OUTGOING_DURATION_MS[noteIndex]
-        }
-    }
-
-    private fun callRingtoneNoteGain(mode: String, noteIndex: Int): Double {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_NOTE_GAIN[noteIndex]
-            "timeout" -> CALL_TIMEOUT_CUE_NOTE_GAIN[noteIndex]
-            else -> CALL_RINGTONE_OUTGOING_NOTE_GAIN[noteIndex]
-        }
-    }
-
-    private fun callRingtonePartials(mode: String): DoubleArray {
-        return if (mode == "incoming") CALL_RINGTONE_INCOMING_PARTIALS
-        else CALL_RINGTONE_OUTGOING_PARTIALS
-    }
-
-    private fun callRingtoneVolume(mode: String): Double {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_VOLUME
-            "timeout" -> CALL_TIMEOUT_CUE_VOLUME
-            else -> CALL_RINGTONE_OUTGOING_VOLUME
-        }
-    }
-
-    private fun callRingtoneGlideCents(mode: String): Double {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_GLIDE_CENTS
-            "timeout" -> CALL_TIMEOUT_CUE_GLIDE_CENTS
-            else -> CALL_RINGTONE_OUTGOING_GLIDE_CENTS
-        }
-    }
-
-    private fun callRingtoneAttackMs(mode: String): Long {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_ATTACK_MS
-            "timeout" -> CALL_TIMEOUT_CUE_ATTACK_MS
-            else -> CALL_RINGTONE_OUTGOING_ATTACK_MS
-        }
-    }
-
-    private fun callRingtoneReleaseMs(mode: String): Long {
-        return when (mode) {
-            "incoming" -> CALL_RINGTONE_INCOMING_RELEASE_MS
-            "timeout" -> CALL_TIMEOUT_CUE_RELEASE_MS
-            else -> CALL_RINGTONE_OUTGOING_RELEASE_MS
-        }
-    }
-
     private fun playNativeCallRingtoneLoop(mode: String, generation: Int): Boolean {
         val pcm = buildNativeCallRingtonePcm(mode)
         val frameCount = pcm.size / 2
@@ -957,87 +1058,6 @@ class MainActivity : TauriActivity() {
             try { track.release() } catch (_: Throwable) {}
             return false
         }
-    }
-
-    private fun buildNativeCallRingtonePcm(mode: String): ByteArray {
-        val volume = callRingtoneVolume(mode)
-        val partials = callRingtonePartials(mode)
-        val totalSamples = ((CALL_RINGTONE_SAMPLE_RATE * callRingtoneSequenceMs(mode)) / 1000L)
-            .toInt()
-            .coerceAtLeast(1)
-        val samples = DoubleArray(totalSamples)
-        for (noteIndex in 0 until callRingtoneNoteCount(mode)) {
-            mixNativeCallTone(
-                samples,
-                callRingtoneNoteStartMs(mode, noteIndex),
-                callRingtoneNoteFrequency(mode, noteIndex),
-                callRingtoneNoteDurationMs(mode, noteIndex),
-                volume,
-                callRingtoneNoteGain(mode, noteIndex),
-                callRingtoneGlideCents(mode),
-                callRingtoneAttackMs(mode),
-                callRingtoneReleaseMs(mode),
-                partials
-            )
-        }
-        return samplesToPcm16(samples)
-    }
-
-    private fun raisedCosine(progress: Double): Double {
-        val x = progress.coerceIn(0.0, 1.0)
-        return 0.5 - (0.5 * cos(PI * x))
-    }
-
-    private fun mixNativeCallTone(
-        output: DoubleArray,
-        startMs: Long,
-        freq: Double,
-        durationMs: Long,
-        volume: Double,
-        noteGain: Double,
-        glideCents: Double,
-        attackMs: Long,
-        releaseMs: Long,
-        partials: DoubleArray
-    ) {
-        val sampleCount = ((CALL_RINGTONE_SAMPLE_RATE * durationMs) / 1000L).toInt()
-        val startSample = ((CALL_RINGTONE_SAMPLE_RATE * startMs) / 1000L).toInt()
-        val attackDurationMs = attackMs.toDouble().coerceAtLeast(1.0)
-        val releaseDurationMs = releaseMs.toDouble().coerceAtLeast(1.0)
-        val secondPartialPhase = 0.35 * PI
-        val airPartialPhase = 0.10 * PI
-        var phase = 0.0
-        for (i in 0 until sampleCount) {
-            val outputIndex = startSample + i
-            if (outputIndex !in output.indices) break
-            val progress = if (sampleCount > 1) i.toDouble() / (sampleCount - 1).toDouble() else 0.0
-            val elapsedMs = (i.toDouble() * 1000.0) / CALL_RINGTONE_SAMPLE_RATE.toDouble()
-            val remainingMs = ((sampleCount - i - 1).toDouble() * 1000.0) /
-                CALL_RINGTONE_SAMPLE_RATE.toDouble()
-            val instantFreq = freq * 2.0.pow((glideCents * progress) / 1200.0)
-            phase += (2.0 * PI * instantFreq) / CALL_RINGTONE_SAMPLE_RATE.toDouble()
-            var envelope = raisedCosine(elapsedMs / attackDurationMs)
-            if (remainingMs < releaseDurationMs) {
-                envelope *= raisedCosine(remainingMs / releaseDurationMs)
-            }
-            val tone = (partials[0] * sin(phase)) +
-                (partials[1] * sin((phase * 2.0) + secondPartialPhase)) +
-                (partials[2] * sin((phase * 1.5) + airPartialPhase))
-            val sample = (tone * envelope * volume * noteGain)
-                .coerceIn(-1.0, 1.0)
-            output[outputIndex] = (output[outputIndex] + sample).coerceIn(-1.0, 1.0)
-        }
-    }
-
-    private fun samplesToPcm16(samples: DoubleArray): ByteArray {
-        val bytes = ByteArray(samples.size * 2)
-        for (i in samples.indices) {
-            val shortValue = (samples[i].coerceIn(-1.0, 1.0) * Short.MAX_VALUE).toInt().toShort()
-            val offset = i * 2
-            bytes[offset] = (shortValue.toInt() and 0xff).toByte()
-            bytes[offset + 1] = ((shortValue.toInt() shr 8) and 0xff).toByte()
-        }
-        return bytes
     }
 
     private fun runOnMainForBoolean(timeoutMs: Long = 500L, block: () -> Boolean): Boolean {
@@ -1937,6 +1957,19 @@ class MainActivity : TauriActivity() {
             handler.post {
                 this@MainActivity.stopNativeCallRingtone()
             }
+        }
+
+        // This fork: the SOS siren (sos.js); stopping it also withdraws the
+        // SOS alarm notification, which repeats until it is seen.
+        @JavascriptInterface
+        fun playSosSiren(): Boolean {
+            return RatspeakAlertSound.startSiren(applicationContext)
+        }
+
+        @JavascriptInterface
+        fun stopSosSiren() {
+            RatspeakAlertSound.stopSiren()
+            RatspeakNotifications.withdrawSos(applicationContext)
         }
 
         @JavascriptInterface

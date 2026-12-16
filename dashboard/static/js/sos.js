@@ -545,11 +545,25 @@
         if (typeof window.mapViewShowSos === 'function') setTimeout(function() { window.mapViewShowSos(hash); }, 300);
     }
 
-    // A siren from Web Audio while the alarm is on screen, for a minute at
-    // most. Where the page has no audio (Android plays through native
-    // tracks), the notification's sound and the vibration remain.
+    // A siren while the alarm is on screen, for a minute at most: from Web
+    // Audio, or on Android, whose page has no audio of its own, from the
+    // app (RatspeakAlertSound.kt). Stopping it there also withdraws the SOS
+    // notification, which repeats its alarm until it is seen.
+    function _androidSiren() {
+        var bridge = window.RatspeakAndroid;
+        if (!bridge || typeof bridge.playSosSiren !== 'function' ||
+            typeof bridge.stopSosSiren !== 'function') return null;
+        return bridge;
+    }
+
     function startSiren() {
         stopSiren();
+        var android = _androidSiren();
+        if (android) {
+            try { android.playSosSiren(); } catch (_) {}
+            _siren = { stop: function() { try { android.stopSosSiren(); } catch (_) {} } };
+            return;
+        }
         if (!RS.audioPlayback || typeof RS.audioPlayback.ensure !== 'function') return;
         var token = {};
         _siren = token;
