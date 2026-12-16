@@ -7,7 +7,7 @@ TEST_PROFILE ?= $(abspath ..)/dev-data
 
 .PHONY: help deps css mac mac-release mac-run mac-run-test ios android android-install \
 	android-release check check-quick fmt fmt-check ci-scripts test test-dashboard \
-	clippy clippy-ios msrv api sync-upstream
+	clippy clippy-ios msrv api sync-upstream i18n i18n-check
 
 help:
 	@echo "make deps            sibling repos (rsReticulum, rsLXMF, rsLXST, lrgp-rs) at the pinned commits"
@@ -32,6 +32,8 @@ help:
 	@echo "                     build checks, Linux/Windows tests. GitHub runs no CI here"
 	@echo "make msrv            CI's MSRV jobs (Rust 1.90 and 1.85 installed)"
 	@echo "make sync-upstream   fetch upstream Ratspeak and show what is new"
+	@echo "make i18n            build the Russian catalog from fork/i18n/ru and check it"
+	@echo "make i18n-check      strings upstream added or dropped since the catalog"
 
 deps:
 	bash fork/deps.sh
@@ -80,7 +82,7 @@ ci-scripts:
 test-dashboard:
 	@for t in scripts/dashboard/test_*.js; do node "$$t" || exit 1; done
 
-check-quick: fmt-check test-dashboard
+check-quick: fmt-check i18n-check test-dashboard
 	cargo test -p ratspeak-db --locked
 	cargo test -p ratspeak-runtime --lib --locked
 
@@ -113,6 +115,13 @@ api:
 	bash scripts/release/assert-ios-project-metadata.sh .
 
 check: fmt-check ci-scripts test-dashboard api test clippy clippy-ios
+
+i18n:
+	python3 fork/i18n/i18n.py build
+	python3 fork/i18n/i18n.py check
+
+i18n-check:
+	python3 fork/i18n/i18n.py check
 
 sync-upstream:
 	bash fork/sync-upstream.sh
