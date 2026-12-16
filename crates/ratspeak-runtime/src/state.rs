@@ -1107,8 +1107,10 @@ impl AppState {
         let initial_notification_preview = crate::db::get_setting(&db, "notification_preview")
             .and_then(|value| NotificationPreview::parse(&value))
             .unwrap_or_default();
+        // This fork: the 1 MB limit is off unless chosen, so photos and files
+        // over 1 MB arrive by default (upstream: on unless turned off).
         let initial_lxmf_limit_1mb =
-            crate::db::get_setting(&db, "lxmf_limit_1mb").is_none_or(|value| value != "false");
+            crate::db::get_setting(&db, "lxmf_limit_1mb").is_some_and(|value| value == "true");
         let initial_lxmf_keep_trying =
             crate::db::get_setting(&db, "lxmf_keep_trying").is_none_or(|value| value != "false");
         let initial_interface_lifecycle =
@@ -4606,15 +4608,15 @@ mod tests {
     }
 
     #[test]
-    fn incoming_lxmf_limit_defaults_to_one_mb_and_switches_to_128_mb() {
+    fn incoming_lxmf_limit_defaults_to_128_mb_and_switches_to_one_mb() {
         let state = make_state();
-        assert!(state.lxmf_limit_1mb_enabled());
-        assert_eq!(state.lxmf_delivery_limit_kb(), 1_000);
-        assert_eq!(state.lxmf_delivery_limit_bytes(), 1_000_000);
-
-        state.set_lxmf_limit_1mb_enabled(false);
+        assert!(!state.lxmf_limit_1mb_enabled());
         assert_eq!(state.lxmf_delivery_limit_kb(), 128_000);
         assert_eq!(state.lxmf_delivery_limit_bytes(), 128_000_000);
+
+        state.set_lxmf_limit_1mb_enabled(true);
+        assert_eq!(state.lxmf_delivery_limit_kb(), 1_000);
+        assert_eq!(state.lxmf_delivery_limit_bytes(), 1_000_000);
     }
 
     #[test]

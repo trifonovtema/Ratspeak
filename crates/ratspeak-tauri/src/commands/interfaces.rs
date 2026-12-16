@@ -567,10 +567,10 @@ fn enabled_public_tcp_server_count(ifaces: &Value) -> usize {
     projected_enabled_public_tcp_server_ids(ifaces, None, None).len()
 }
 
+// This fork: Automatic also relays between radio and the internet, as in
+// ratspeak-runtime's startup check (upstream: never with a radio enabled).
 fn auto_transport_base_enabled_for_interfaces(ifaces: &Value, network_type: &str) -> bool {
-    transport_auto_network_allows(network_type)
-        && has_enabled_non_lora_transport_interface(ifaces)
-        && !has_enabled_lora_interface(ifaces)
+    transport_auto_network_allows(network_type) && has_enabled_non_lora_transport_interface(ifaces)
 }
 
 fn transport_auto_network_allows(network_type: &str) -> bool {
@@ -593,10 +593,6 @@ fn interface_group_has_enabled(ifaces: &Value, key: &str) -> bool {
                 .iter()
                 .any(crate::rns_config::interface_entry_enabled)
         })
-}
-
-fn has_enabled_lora_interface(ifaces: &Value) -> bool {
-    interface_group_has_enabled(ifaces, "rnode")
 }
 
 fn has_enabled_non_lora_transport_interface(ifaces: &Value) -> bool {
@@ -1118,8 +1114,9 @@ pub async fn api_app_settings(state: State<'_, Arc<AppState>>) -> AppResult<Valu
         let theme_mode = db::get_setting(&p, "theme_mode")
             .and_then(|value| normalize_theme_mode(&value).map(str::to_string))
             .unwrap_or_else(|| DEFAULT_THEME_MODE.to_string());
+        // This fork: off unless chosen, as in AppState::new.
         let lxmf_limit_1mb =
-            db::get_setting(&p, "lxmf_limit_1mb").is_none_or(|value| value != "false");
+            db::get_setting(&p, "lxmf_limit_1mb").is_some_and(|value| value == "true");
         let public_channel_consent_version =
             db::get_setting(&p, db::PUBLIC_CHANNEL_CONSENT_SETTING)
                 .filter(|value| db::public_channel_consent_is_current(Some(value)))
@@ -10067,7 +10064,7 @@ mod backbone_args_tests {
     }
 
     #[test]
-    fn auto_transport_requires_enabled_non_lora_without_enabled_lora() {
+    fn auto_transport_requires_enabled_non_lora_and_bridges_lora() {
         let ifaces = serde_json::json!({
             "rnode": [
                 { "name": "Disabled LoRa", "type": "RNodeInterface", "enabled": false }
@@ -10097,9 +10094,14 @@ mod backbone_args_tests {
             "backbone_server": []
         });
 
-        assert!(!auto_transport_enabled_for_interfaces(
+        // This fork: a radio no longer stops Automatic; it bridges radio and internet.
+        assert!(auto_transport_enabled_for_interfaces(
             &ifaces_with_lora,
             "wifi"
+        ));
+        assert!(!auto_transport_enabled_for_interfaces(
+            &ifaces_with_lora,
+            "cellular"
         ));
 
         let ifaces_without_non_lora = serde_json::json!({

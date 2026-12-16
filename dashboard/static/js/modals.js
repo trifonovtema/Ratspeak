@@ -1149,7 +1149,8 @@ var _RNODE_INTERFACE_MODE_VALUES = {
     boundary: true,
     roaming: true,
 };
-var _RNODE_NEW_INTERFACE_MODE = 'roaming';
+// This fork: new radios use Gateway (upstream: roaming).
+var _RNODE_NEW_INTERFACE_MODE = 'gateway';
 var _RNODE_LEGACY_INTERFACE_MODE = 'full';
 
 function _rnodeNormaliseInterfaceMode(mode) {
@@ -1193,10 +1194,10 @@ var _rnodeFound = {};
 
 _netdlgSelectOptions('rnode-interface-mode', [
     { key: 'full', label: 'Full' },
-    { key: 'gateway', label: 'Gateway' },
+    { key: 'gateway', label: 'Gateway (recommended)' },
     { key: 'access_point', label: 'Access point (AP)' },
     { key: 'boundary', label: 'Boundary' },
-    { key: 'roaming', label: 'Roaming (recommended)' }
+    { key: 'roaming', label: 'Roaming' }
 ]);
 _netdlgSelect('rnode-region').onPick = function(key) {
     if (key !== _RNODE_CUSTOM_REGION_KEY) _rnodeApplyRegionToFrequency(key);
@@ -1338,7 +1339,7 @@ function _rnodeStep2Html(editIface) {
         '<div class="ui-notice ui-notice--warning" id="rnode-frequency-warning" hidden>' + _netdlgIcon('alert') + '<div class="ui-notice-body"></div></div>' +
         _netdlgSelectField('rnode-preset', 'Preset', 'Every radio you talk to needs the same settings.') +
         _netdlgSelectField('rnode-interface-mode', 'Interface mode',
-            'Best for mobile radios. Choose another mode only when this RNode has a fixed routing role.',
+            'Gateway lets this device link the radio and the internet. Roaming suits a radio that only moves around and never bridges.',
             ' id="rnode-mode-field" data-netdlg-dev' + (_developerModeEnabled() ? '' : ' hidden')) +
         '<div class="ui-group">' +
             _netdlgDisclosure('rnode-advanced', 'Advanced radio settings', 'Bandwidth, spreading factor, coding rate, power, and airtime.', false) +

@@ -12,7 +12,9 @@ use ratspeak_core::config::{
 use serde_json::{Value, json};
 
 /// Ratspeak's product default for newly added mobile radio interfaces.
-pub const RNODE_NEW_INTERFACE_DEFAULT_MODE: &str = "roaming";
+/// This fork: Gateway, so a device with a radio and the internet can bridge
+/// them with announces capped at 2% of airtime (upstream: roaming).
+pub const RNODE_NEW_INTERFACE_DEFAULT_MODE: &str = "gateway";
 /// Reticulum's default when an existing config omits an interface mode.
 pub const RETICULUM_DEFAULT_INTERFACE_MODE: &str = "full";
 pub const RNODE_INTERFACE_MODES: &[&str] =
@@ -1595,6 +1597,77 @@ fn interface_block_with_usb_selector(
         selector.into_iter().map(Zeroizing::new),
     );
     join_config_text(lines.iter().map(|line| line.as_str()), had_trailing_newline)
+}
+
+/// This fork: moves radios still in the old default, Roaming, to Gateway.
+/// Other modes are someone's choice and stay. Returns whether the config
+/// changed; an unreadable or unwritable config changes nothing.
+pub fn migrate_roaming_rnodes_to_gateway(config_dir: &Path) -> bool {
+    let Some(content) = read_config(config_dir) else {
+        return false;
+    };
+    let updated = roaming_rnodes_to_gateway(&content);
+    if updated.as_str() == content.as_str() {
+        return false;
+    }
+    write_config_if_unchanged(config_dir, Some(&content), &updated).is_ok()
+}
+
+/// Radios whose mode is Roaming.
+pub fn roaming_rnode_count(content: &str) -> usize {
+    interface_block_ranges(content)
+        .into_iter()
+        .filter(|(_, range)| {
+            let block = &content[range.start..range.end];
+            block_is_rnode(block) && block.lines().skip(1).any(line_is_roaming_mode)
+        })
+        .count()
+}
+
+fn block_is_rnode(block: &str) -> bool {
+    block.lines().skip(1).any(|line| {
+        parse_ini_key_value(line).is_some_and(|(key, value)| {
+            (key == "type" || key == "interface_type") && value.trim() == "RNodeInterface"
+        })
+    })
+}
+
+fn line_is_roaming_mode(line: &str) -> bool {
+    parse_ini_key_value(line).is_some_and(|(key, value)| {
+        (key == "mode" || key == "interface_mode") && value.trim().eq_ignore_ascii_case("roaming")
+    })
+}
+
+fn roaming_rnodes_to_gateway(content: &str) -> Zeroizing<String> {
+    let mut ranges = interface_block_ranges(content);
+    ranges.sort_by_key(|(_, range)| std::cmp::Reverse(range.start));
+    let mut updated = Zeroizing::new(content.to_string());
+    for (_, range) in ranges {
+        let block = &content[range.start..range.end];
+        if !block_is_rnode(block) {
+            continue;
+        }
+        let had_trailing_newline = block.ends_with('\n');
+        let mut changed = false;
+        let lines = block
+            .lines()
+            .enumerate()
+            .map(|(idx, line)| {
+                if idx > 0 && line_is_roaming_mode(line) {
+                    changed = true;
+                    replace_ini_value_preserving_comment(line, "gateway")
+                } else {
+                    Zeroizing::new(line.to_string())
+                }
+            })
+            .collect::<Vec<_>>();
+        if changed {
+            let block =
+                join_config_text(lines.iter().map(|line| line.as_str()), had_trailing_newline);
+            updated = replace_interface_block_range(&updated, &range, &block);
+        }
+    }
+    updated
 }
 
 fn replace_ini_value_preserving_comment(line: &str, replacement: &str) -> Zeroizing<String> {
@@ -4492,7 +4565,7 @@ mod tests {
     }
 
     #[test]
-    fn new_rnode_interface_defaults_to_roaming_mode() {
+    fn new_rnode_interface_defaults_to_gateway_mode() {
         let dir = temp_config_dir();
         write_base_config(&dir);
 
@@ -4516,7 +4589,25 @@ mod tests {
         ));
 
         let content = read_config(&dir).unwrap();
-        assert!(content.contains("mode = roaming"));
+        assert!(content.contains("mode = gateway"));
+    }
+
+    #[test]
+    fn roaming_rnodes_move_to_gateway_and_other_modes_stay() {
+        let dir = temp_config_dir();
+        let base = "[reticulum]\n  enable_transport = False\n\n[interfaces]\n  [[Radio A]]\n    type = RNodeInterface\n    enabled = true\n    port = ble://AA\n    mode = roaming  # chosen at setup\n\n  [[Radio B]]\n    type = RNodeInterface\n    interface_mode = Roaming\n    port = /dev/ttyUSB0\n\n  [[Radio C]]\n    type = RNodeInterface\n    mode = full\n    port = /dev/ttyUSB1\n\n  [[Server]]\n    type = TCPClientInterface\n    target_host = example.org\n    target_port = 4242\n    mode = roaming\n";
+        std::fs::write(dir.join("config"), base).unwrap();
+        assert_eq!(roaming_rnode_count(base), 2);
+
+        assert!(migrate_roaming_rnodes_to_gateway(&dir));
+
+        let content = read_config(&dir).unwrap();
+        assert_eq!(roaming_rnode_count(&content), 0);
+        assert!(content.contains("    mode = gateway  # chosen at setup\n"));
+        assert!(content.contains("    interface_mode = gateway\n"));
+        assert!(content.contains("    mode = full\n"));
+        assert!(content.contains("    target_port = 4242\n    mode = roaming\n"));
+        assert!(!migrate_roaming_rnodes_to_gateway(&dir));
     }
 
     #[test]
@@ -4635,10 +4726,10 @@ mod tests {
 
     #[test]
     fn rnode_mode_helpers_cover_exposed_modes() {
-        assert_eq!(normalize_rnode_interface_mode(None), Some("roaming"));
+        assert_eq!(normalize_rnode_interface_mode(None), Some("gateway"));
         assert_eq!(
             rnode_interface_mode_value(None),
-            Some(rns_interface::traits::InterfaceMode::Roaming)
+            Some(rns_interface::traits::InterfaceMode::Gateway)
         );
         assert_eq!(normalize_rnode_interface_mode(Some("full")), Some("full"));
         assert_eq!(
@@ -4671,8 +4762,8 @@ mod tests {
 
     #[test]
     fn rnode_mode_passthrough_keeps_unknown_values_verbatim() {
-        assert_eq!(rnode_interface_mode_passthrough(None), "roaming");
-        assert_eq!(rnode_interface_mode_passthrough(Some("")), "roaming");
+        assert_eq!(rnode_interface_mode_passthrough(None), "gateway");
+        assert_eq!(rnode_interface_mode_passthrough(Some("")), "gateway");
         assert_eq!(rnode_interface_mode_passthrough(Some("gw")), "gateway");
         assert_eq!(
             rnode_interface_mode_passthrough(Some("internal")),

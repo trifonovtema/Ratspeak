@@ -1699,7 +1699,7 @@ fn incoming_lxmf_limit_setting_is_normal_default_on_and_backend_authoritative() 
     let index = read_source(root.join("dashboard/index.html")).expect("dashboard index");
     assert!(index.contains("Limit incoming messages to 1 MB"));
     assert!(index.contains(
-        "id=\"lxmf-limit-1mb-toggle\" aria-labelledby=\"lxmf-limit-1mb-toggle-label\" aria-describedby=\"lxmf-limit-1mb-toggle-desc\" checked"
+        "id=\"lxmf-limit-1mb-toggle\" aria-labelledby=\"lxmf-limit-1mb-toggle-label\" aria-describedby=\"lxmf-limit-1mb-toggle-desc\">"
     ));
 
     let settings = read_source(root.join("dashboard/static/js/settings.js")).expect("settings js");
@@ -5844,7 +5844,7 @@ fn rnode_radio_catalog_has_single_runtime_source() {
     assert!(modals_js.contains("if (_rnodeIsTcpPort(port)) return 'tcp';"));
     assert!(modals_js.contains("types.push(['tcp', 'Wi-Fi']);"));
     assert!(modals_js.contains("function _rnodeNormaliseInterfaceMode(mode)"));
-    assert!(modals_js.contains("var _RNODE_NEW_INTERFACE_MODE = 'roaming';"));
+    assert!(modals_js.contains("var _RNODE_NEW_INTERFACE_MODE = 'gateway';"));
     assert!(modals_js.contains("var _RNODE_LEGACY_INTERFACE_MODE = 'full';"));
     assert!(modals_js.contains("if (!editIface) return _RNODE_NEW_INTERFACE_MODE;"));
     assert!(modals_js.contains("mode: _rnodeReadInterfaceMode()"));
@@ -5869,21 +5869,21 @@ fn rnode_radio_catalog_has_single_runtime_source() {
     ));
     for choice in [
         "{ key: 'full', label: 'Full' }",
-        "{ key: 'gateway', label: 'Gateway' }",
+        "{ key: 'gateway', label: 'Gateway (recommended)' }",
         "{ key: 'access_point', label: 'Access point (AP)' }",
         "{ key: 'boundary', label: 'Boundary' }",
-        "{ key: 'roaming', label: 'Roaming (recommended)' }",
+        "{ key: 'roaming', label: 'Roaming' }",
     ] {
         assert!(
             modals_js.contains(choice),
             "missing interface mode {choice}"
         );
     }
-    assert!(modals_js.contains("Best for mobile radios."));
+    assert!(modals_js.contains("Gateway lets this device link the radio and the internet."));
     // Adding a USB radio no longer replaces a Bluetooth one (#84), so the dialog warns of no handoff.
     assert!(!modals_js.contains("Connecting will disconnect your active"));
     assert!(
-        rns_config_rs.contains(r#"pub const RNODE_NEW_INTERFACE_DEFAULT_MODE: &str = "roaming";"#)
+        rns_config_rs.contains(r#"pub const RNODE_NEW_INTERFACE_DEFAULT_MODE: &str = "gateway";"#)
     );
     assert!(
         rns_config_rs.contains(r#"pub const RETICULUM_DEFAULT_INTERFACE_MODE: &str = "full";"#)
@@ -9607,10 +9607,12 @@ fn transport_mode_defaults_and_auto_policy_are_explicit() {
     let interfaces_rs = read_source(root.join("crates/ratspeak-tauri/src/commands/interfaces.rs"))
         .expect("interfaces source");
 
-    assert!(index.contains(r#"<div class="ui-seg" role="radiogroup" id="transport-mode-seg" aria-label="Relay for other devices"><button type="button" role="radio" aria-checked="false" data-value="auto">Automatic</button>"#));
-    assert!(index.contains(r#"aria-checked="true" data-value="off">Off</button>"#));
-    assert!(index.contains("Automatic relays on fast connections, never over radio."));
-    assert!(ui_shared_js.contains("Enables only on suitable non-LoRa interfaces."));
+    assert!(index.contains(r#"<div class="ui-seg" role="radiogroup" id="transport-mode-seg" aria-label="Relay for other devices"><button type="button" role="radio" aria-checked="true" data-value="auto">Automatic</button>"#));
+    assert!(index.contains(r#"aria-checked="false" data-value="off">Off</button>"#));
+    assert!(
+        index.contains("Automatic relays on fast connections, between radio and the internet too.")
+    );
+    assert!(ui_shared_js.contains("Relays on fast connections, radio included."));
     assert!(ui_shared_js.contains("RS.ui.setTransportMode = function(elOrId, mode)"));
     assert!(ui_shared_js.contains("RS.ui.applyTransportModePayload"));
     assert!(ui_shared_js.contains("RS.ui.openTransportModeChoice"));

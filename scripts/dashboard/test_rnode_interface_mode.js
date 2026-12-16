@@ -24,8 +24,8 @@ vm.runInNewContext(modalSource.slice(selectStart, selectEnd) + modalSource.slice
 
 assert.strictEqual(context._rnodeNormaliseInterfaceMode(null), 'full',
     'missing legacy values must retain the established Full fallback');
-assert.strictEqual(context._rnodeInitialInterfaceMode(null), 'roaming',
-    'a new RNode must start in Roaming mode');
+assert.strictEqual(context._rnodeInitialInterfaceMode(null), 'gateway',
+    'a new RNode must start in Gateway mode (this fork)');
 assert.strictEqual(context._rnodeInitialInterfaceMode({ mode: 'full' }), 'full',
     'editing an explicit Full interface must not change its mode');
 assert.strictEqual(context._rnodeInitialInterfaceMode({ interface_mode: 'boundary' }), 'boundary',
@@ -39,15 +39,15 @@ assert(modalSource.includes('mode: _rnodeReadInterfaceMode(),'),
     'both visible and hidden mode selections must be included in the submitted interface');
 
 context._rnodeSetInterfaceMode(context._rnodeInitialInterfaceMode(null));
-assert.strictEqual(context._netdlgSelectGet('rnode-interface-mode'), 'roaming', 'the new-interface default must reach the form control');
-assert.strictEqual(context._rnodeReadInterfaceMode(), 'roaming');
+assert.strictEqual(context._netdlgSelectGet('rnode-interface-mode'), 'gateway', 'the new-interface default must reach the form control');
+assert.strictEqual(context._rnodeReadInterfaceMode(), 'gateway');
 context._rnodeSetInterfaceMode(context._rnodeInitialInterfaceMode({ mode: 'gateway' }));
 assert.strictEqual(context._netdlgSelectGet('rnode-interface-mode'), 'gateway', 'an explicit edited mode must reach the form control');
 
 // The control is developer-only, but its value is set either way, so a hidden choice is still sent.
-assert(modalSource.includes("{ key: 'roaming', label: 'Roaming (recommended)' }"),
-    'the visible recommendation must be Roaming');
-assert(modalSource.includes("_netdlgSelectField('rnode-interface-mode', 'Interface mode',\n            'Best for mobile radios. Choose another mode only when this RNode has a fixed routing role.',\n            ' id=\"rnode-mode-field\" data-netdlg-dev' + (_developerModeEnabled() ? '' : ' hidden'))"),
+assert(modalSource.includes("{ key: 'gateway', label: 'Gateway (recommended)' }"),
+    'the visible recommendation must be Gateway');
+assert(modalSource.includes("_netdlgSelectField('rnode-interface-mode', 'Interface mode',\n            'Gateway lets this device link the radio and the internet. Roaming suits a radio that only moves around and never bridges.',\n            ' id=\"rnode-mode-field\" data-netdlg-dev' + (_developerModeEnabled() ? '' : ' hidden'))"),
     'the advanced mode control must expose its radio-specific guidance, behind developer mode');
 var html = fs.readFileSync(path.join(dashboardRoot, 'index.html'), 'utf8');
 assert(html.includes('Shows advanced connection settings.'),

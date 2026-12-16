@@ -1060,15 +1060,21 @@ fn normalize_startup_transport_mode(mode: &str) -> Option<&'static str> {
 }
 
 fn persisted_startup_transport_mode(state: &AppState, config_dir: &std::path::Path) -> String {
-    db::get_setting(&state.db, "transport_mode")
+    if let Some(mode) = db::get_setting(&state.db, "transport_mode")
         .and_then(|mode| normalize_startup_transport_mode(&mode).map(str::to_string))
-        .unwrap_or_else(|| {
-            if rns_config::transport_mode_enabled(config_dir) {
-                "on".to_string()
-            } else {
-                "off".to_string()
-            }
-        })
+    {
+        return mode;
+    }
+    // This fork: with no choice saved, relaying is Automatic (upstream: Off).
+    // It is saved, so the config's enable_transport, which Automatic itself
+    // writes, is not later read back as a choice of On.
+    let mode = if rns_config::transport_mode_enabled(config_dir) {
+        "on"
+    } else {
+        "auto"
+    };
+    db::set_setting(&state.db, "transport_mode", mode);
+    mode.to_string()
 }
 
 fn persisted_startup_transport_network_type(state: &AppState) -> String {
@@ -1103,10 +1109,6 @@ fn startup_interface_group_has_enabled(ifaces: &Value, key: &str) -> bool {
                 .iter()
                 .any(crate::rns_config::interface_entry_enabled)
         })
-}
-
-fn startup_has_enabled_lora_interface(ifaces: &Value) -> bool {
-    startup_interface_group_has_enabled(ifaces, "rnode")
 }
 
 fn startup_has_enabled_non_lora_transport_interface(ifaces: &Value) -> bool {
@@ -1198,11 +1200,38 @@ pub fn projected_enabled_public_tcp_server_ids(
     ids
 }
 
+// This fork: Automatic also relays between radio and the internet; radios
+// default to Gateway, which caps their announces (upstream: never with a
+// radio enabled).
 fn startup_auto_transport_enabled_for_interfaces(ifaces: &Value, network_type: &str) -> bool {
     startup_transport_auto_network_allows(network_type)
         && startup_has_enabled_non_lora_transport_interface(ifaces)
-        && !startup_has_enabled_lora_interface(ifaces)
         && projected_enabled_public_tcp_server_ids(ifaces, None, None).len() <= 1
+}
+
+/// This fork: once per identity, radios left in the old default, Roaming,
+/// move to Gateway; a later choice of Roaming in Developer mode stays.
+fn migrate_roaming_rnodes_for_startup(state: &AppState, config_dir: &std::path::Path) {
+    let identity = config_dir
+        .parent()
+        .and_then(std::path::Path::file_name)
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let key = format!("rnode_roaming_to_gateway_done:{identity}");
+    if db::get_setting(&state.db, &key).is_some() {
+        return;
+    }
+    let config_written = rns_config::migrate_roaming_rnodes_to_gateway(config_dir);
+    let still_roaming = rns_config::read_config(config_dir)
+        .is_some_and(|content| rns_config::roaming_rnode_count(&content) > 0);
+    if still_roaming {
+        tracing::warn!("failed to move Roaming radios to Gateway; will retry at next start");
+        return;
+    }
+    if config_written {
+        tracing::info!("moved Roaming radios to Gateway");
+    }
+    db::set_setting(&state.db, &key, "true");
 }
 
 fn reconcile_persisted_transport_mode_for_startup(state: &AppState, config_dir: &std::path::Path) {
@@ -2274,6 +2303,7 @@ async fn init_rns_lxmf_inner(state: Arc<AppState>, data_dir: std::path::PathBuf)
         rns_runtime::shared_instance::InstancePolicy::SharedClient(_)
     ) && state.config.uses_app_private_rns_config_dir()
     {
+        migrate_roaming_rnodes_for_startup(&state, &config_dir);
         reconcile_persisted_transport_mode_for_startup(&state, &config_dir);
         #[cfg(target_os = "android")]
         enforce_android_single_ble_rnode_for_startup(&state, &config_dir);
@@ -11112,6 +11142,58 @@ mod transport_startup_tests {
             Arc::new(ratspeak_core::NoopEmitter),
             Arc::new(ratspeak_core::NoopNotifier),
         )
+    }
+
+    #[test]
+    fn startup_transport_without_saved_choice_is_auto_and_saved() {
+        let root = temp_root("unsaved");
+        let state = state_for_root(root.clone());
+        let config_dir = state.config.rns_config_dir.clone();
+        rns_config::write_config(
+            &config_dir,
+            "[reticulum]\nenable_transport = False\n\n[interfaces]\n\
+             [[Local Network]]\n\
+             type = AutoInterface\n\
+             enabled = true\n\
+             [[Radio]]\n\
+             type = RNodeInterface\n\
+             enabled = true\n\
+             port = ble://AA\n",
+        );
+        db::set_setting(&state.db, "transport_network_type", "wifi");
+
+        reconcile_persisted_transport_mode_for_startup(&state, &config_dir);
+
+        assert!(rns_config::transport_mode_enabled(&config_dir));
+        assert_eq!(
+            db::get_setting(&state.db, "transport_mode").as_deref(),
+            Some("auto")
+        );
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn startup_moves_roaming_radios_to_gateway_once() {
+        let root = temp_root("roaming");
+        let state = state_for_root(root.clone());
+        let config_dir = state.config.rns_config_dir.clone();
+        let roaming = "[reticulum]\nenable_transport = False\n\n[interfaces]\n\
+             [[Radio]]\n\
+             type = RNodeInterface\n\
+             port = ble://AA\n\
+             mode = roaming\n";
+        rns_config::write_config(&config_dir, roaming);
+
+        migrate_roaming_rnodes_for_startup(&state, &config_dir);
+        let content = rns_config::read_config(&config_dir).unwrap();
+        assert!(content.contains("mode = gateway"));
+
+        // A later choice of Roaming stays.
+        rns_config::write_config(&config_dir, roaming);
+        migrate_roaming_rnodes_for_startup(&state, &config_dir);
+        let content = rns_config::read_config(&config_dir).unwrap();
+        assert!(content.contains("mode = roaming"));
+        std::fs::remove_dir_all(root).ok();
     }
 
     #[test]

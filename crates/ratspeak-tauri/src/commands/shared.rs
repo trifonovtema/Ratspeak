@@ -322,10 +322,11 @@ pub(crate) fn persisted_transport_mode(state: &AppState) -> String {
     db::get_setting(&state.db, "transport_mode")
         .and_then(|mode| normalize_transport_mode(&mode).map(str::to_string))
         .unwrap_or_else(|| {
+            // This fork: Automatic when nothing is saved, as at startup.
             if config_transport_enabled(state) {
                 "on".to_string()
             } else {
-                "off".to_string()
+                "auto".to_string()
             }
         })
 }

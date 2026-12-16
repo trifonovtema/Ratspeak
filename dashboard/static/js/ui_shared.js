@@ -254,7 +254,7 @@
 
     var transportLabels = { auto: 'AUTO', on: 'ON', off: 'OFF' };
     var transportChoices = [
-        { label: 'AUTO', value: 'auto', hint: 'Enables only on suitable non-LoRa interfaces.' },
+        { label: 'AUTO', value: 'auto', hint: 'Relays on fast connections, radio included.' },
         { label: 'ON', value: 'on', hint: 'Always relay packets.' },
         { label: 'OFF', value: 'off', hint: 'Never relay packets.' }
     ];
@@ -394,7 +394,7 @@
 
     RS.ui.applyTransportModePayload = function(elOrId, data, opts) {
         opts = opts || {};
-        var mode = (data && data.mode) || 'off';
+        var mode = (data && data.mode) || 'auto';
         showTransportMode(elementRef(elOrId), mode);
         if (opts.toastSuppressed && data && data.suppressed && typeof showToast === 'function') {
             showToast('Relaying is managed by Ratspeak\u2019s shared service on this device.', 'toast-info', 5000);
