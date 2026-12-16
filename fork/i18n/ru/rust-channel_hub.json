@@ -1,0 +1,8 @@
+{
+ "Target identity must be a complete 32-character identity hash": "Нужен полный 32-символьный хеш профиля",
+ "Target identity hash is invalid": "Неверный хеш профиля",
+ "A join key cannot be set and cleared in the same change": "Нельзя одновременно задать и сбросить ключ вступления",
+ "Hub name cannot be empty": "Имя хаба не может быть пустым",
+ "Announce interval must be 15 minutes, 30 minutes, 1 hour, 12 hours, or 24 hours": "Интервал объявлений: 15 мин, 30 мин, 1 ч, 12 ч или 24 ч",
+ "Recent activity must be off or between 1 and 24 whole hours": "Недавняя активность: выключено или целое число часов от 1 до 24"
+}

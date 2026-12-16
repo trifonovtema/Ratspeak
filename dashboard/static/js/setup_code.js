@@ -575,9 +575,11 @@
             if (!reveal) return;
             e.preventDefault();
             var value = reveal.previousElementSibling;
-            var shown = reveal.textContent === 'Hide';
+            // By state, not by its words: the page may be translated.
+            var shown = reveal.getAttribute('data-shown') === 'true';
             value.textContent = shown ? '••••••' : value.getAttribute('data-secret');
             reveal.textContent = shown ? 'Show' : 'Hide';
+            reveal.setAttribute('data-shown', shown ? 'false' : 'true');
         });
         applyBtn.addEventListener('click', function() {
             var scope = built.body;

@@ -1,0 +1,9 @@
+{
+ "{0} must be 32 hex characters": "{0:t}: нужно 32 шестнадцатеричных символа",
+ "Join at most 16 servers": "Можно подключиться не более чем к 16 серверам",
+ "This connection has no address to join.": "У этого подключения нет адреса для подключения.",
+ "Only servers can be joined over the internet.": "Через интернет можно подключаться только к серверам.",
+ "That connection is already saved.": "Это подключение уже сохранено.",
+ "The network isn't running.": "Сеть не запущена.",
+ "That connection is no longer discovered.": "Это подключение больше не обнаруживается."
+}

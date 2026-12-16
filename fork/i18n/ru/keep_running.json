@@ -1,0 +1,5 @@
+{
+ "Keep running in the background": "Работать в фоне",
+ "Calls ring and messages alert with the app closed. Uses more battery. Not after the app is swiped away or the phone restarts.": "Звонки и сообщения приходят, даже когда приложение закрыто. Расходует больше заряда. Не работает, если смахнуть приложение или перезапустить телефон.",
+ "Could not change the background setting": "Не удалось изменить настройку работы в фоне"
+}

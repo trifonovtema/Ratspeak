@@ -1,0 +1,7 @@
+{
+ "No messages match “{0}”": "Нет сообщений по запросу «{0}»",
+ "Search checks names and message text.": "Поиск идёт по именам и тексту сообщений.",
+ "Searching": "Поиск",
+ "Message search failed:": null,
+ "Couldn’t search your messages": "Не удалось выполнить поиск по сообщениям"
+}

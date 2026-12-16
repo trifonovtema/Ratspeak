@@ -1,0 +1,6 @@
+{
+ "Identity public key not available": "Открытый ключ профиля недоступен",
+ "Invalid identity hash": "Неверный хеш профиля",
+ "Invalid public key": "Неверный открытый ключ",
+ "Identity public key hash mismatch": "Хеш открытого ключа не совпадает с профилем"
+}

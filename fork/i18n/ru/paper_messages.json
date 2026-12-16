@@ -1,0 +1,23 @@
+{
+ "That isn't a valid paper message.": "Это недействительное бумажное сообщение.",
+ "This paper message isn't addressed to you.": "Это бумажное сообщение адресовано не вам.",
+ "Couldn't decrypt this paper message. It may be incomplete or damaged.": "Не удалось расшифровать это бумажное сообщение. Возможно, оно неполное или повреждено.",
+ "Verified sender": "Отправитель подтверждён",
+ "Signature doesn't match": "Подпись не совпадает",
+ "This message may have been altered.": "Возможно, сообщение было изменено.",
+ "Unverified sender": "Отправитель не подтверждён",
+ "Their identity isn't known yet, so the signature can't be checked.": "Профиль отправителя пока неизвестен, поэтому подпись нельзя проверить.",
+ "You blocked this sender.": "Вы заблокировали этого отправителя.",
+ "Already in this chat": "Уже есть в этом чате",
+ "From": "От",
+ "Message preview": "Предпросмотр сообщения",
+ "Open chat": "Открыть чат",
+ "Add to chat": "Добавить в чат",
+ "Adding…": "Добавление…",
+ "Clipboard unavailable": "Буфер обмена недоступен",
+ "Open paper message": "Открыть бумажное сообщение",
+ "Paste a paper link or scan its QR.": "Вставьте ссылку на бумажное сообщение или отсканируйте его QR-код.",
+ "Paste a copied paper link": "Вставить скопированную ссылку на бумажное сообщение",
+ "Paste message from clipboard": "Вставить сообщение из буфера обмена",
+ "A paper link is on your clipboard": "В буфере обмена есть ссылка на бумажное сообщение"
+}

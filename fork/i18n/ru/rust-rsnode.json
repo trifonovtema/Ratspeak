@@ -1,0 +1,5 @@
+{
+ "Invalid contact": "Неверный контакт",
+ "The update file is no longer staged": "Файл обновления больше не подготовлен",
+ "This file is too large for an rsNode update.": "Этот файл слишком велик для обновления rsNode."
+}

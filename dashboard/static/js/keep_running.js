@@ -4,7 +4,7 @@
 // it running and calls ring and messages alert. The row stays hidden where
 // `keep_running` answers `supported: false`.
 //
-// The app has no translations: like the rest of it, this text is English.
+// Like the rest of the app, this text is English; fork/i18n translates it as shown.
 (function() {
     'use strict';
     window.RS = window.RS || {};

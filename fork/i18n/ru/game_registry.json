@@ -1,0 +1,5 @@
+{
+ "Game view app_id must use the canonical LRGP grammar": null,
+ "Game view requires renderBoard and bindBoard functions": null,
+ "Game view already registered: {0}": null
+}

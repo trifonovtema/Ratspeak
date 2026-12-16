@@ -1,0 +1,20 @@
+{
+ "Rename it": "Переименовать",
+ "{0} started this conversation.": "{0} начинает этот чат.",
+ "New conversation": "Новый чат",
+ "Conversations with {0}": "Чаты с {0}",
+ "New conversation with {0}": "Новый чат с {0}",
+ "{0} unread": "{0} {0|непрочитанное|непрочитанных|непрочитанных}",
+ "Rename or delete": "Переименовать или удалить",
+ "Rename conversation": "Переименовать чат",
+ "Delete conversation": "Удалить чат",
+ "Conversation {0}": "Чат {0}",
+ "Start": "Начать",
+ "Couldn't start the conversation": "Не удалось начать чат",
+ "With {0}": "С {0}",
+ "Couldn't rename the conversation": "Не удалось переименовать чат",
+ "Clear Main": "Очистить «Основной»",
+ "Delete the messages in Main on this device? Your other conversations stay.": "Удалить сообщения чата «Основной» на этом устройстве? Остальные чаты останутся.",
+ "Delete \"{0}\" and its messages on this device?": "Удалить «{0}» и его сообщения на этом устройстве?",
+ "Couldn't delete the conversation": "Не удалось удалить чат"
+}

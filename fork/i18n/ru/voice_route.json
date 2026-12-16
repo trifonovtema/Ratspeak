@@ -1,0 +1,7 @@
+{
+ "the speaker": "динамик",
+ "the earpiece": "разговорный динамик",
+ "another device": "другое устройство",
+ "Sound on {0}. {1}": "Звук: {0:t}. {1:t}",
+ "Could not switch the speaker": "Не удалось переключить динамик"
+}

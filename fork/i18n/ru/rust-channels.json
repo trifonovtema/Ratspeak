@@ -1,0 +1,8 @@
+{
+ "Review and accept the public-channel safety notice before continuing.": "Прежде чем продолжить, прочитайте и примите предупреждение о безопасности публичных каналов.",
+ "Channel history accepts either before or after, not both": "История канала принимает before или after, но не оба сразу",
+ "Channel history page size must be between 1 and {0}": "Размер страницы истории канала — от 1 до {0}",
+ "Use /join <channel>.": "Используйте /join <канал>.",
+ "Channel topic is too long or contains a control character": "Тема канала слишком длинная или содержит управляющий символ",
+ "channel hub destination must be a 32-character hexadecimal hash": "адрес хаба каналов должен быть 32-символьным шестнадцатеричным хешем"
+}

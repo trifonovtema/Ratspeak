@@ -1,0 +1,21 @@
+{
+ "Hops": "Хопы",
+ "Sort, sorted by {0}": "Сортировка: {0:t}",
+ "Could not save peer sort preference": "Не удалось сохранить сортировку узлов",
+ "Sort peers": "Сортировка узлов",
+ "Sort by": "Сортировать по",
+ "Measured peer": "Узел для замера",
+ "A representative status": "Пример статуса",
+ "Showing the 300 most recent of 1,120.": "Показаны 300 последних из 1 120.",
+ "Search to find others": "Найдите остальные через поиск",
+ "No peers yet": "Узлов пока нет",
+ "Peers are the people and devices your connections hear. Connect to a network to start.": "Узлы — это люди и устройства, которых слышат ваши подключения. Чтобы начать, подключитесь к сети.",
+ "Peers didn’t load": "Узлы не загрузились",
+ "Ratspeak couldn’t read the peer list. Messages and connections still work.": "Ratspeak не удалось прочитать список узлов. Сообщения и подключения работают.",
+ "Select a peer": "Выберите узел",
+ "Their route, connection, and actions show here.": "Здесь появятся его маршрут, подключение и действия.",
+ "Peers you hear show here.": "Здесь появятся узлы, которых вы слышите.",
+ "No peers match “{0}”": "Нет узлов по запросу «{0}»",
+ "Search checks names, addresses, and status.": "Поиск идёт по именам, адресам и статусам.",
+ "Unnamed peer, address": "Узел без имени, адрес"
+}

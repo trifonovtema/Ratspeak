@@ -1,0 +1,8 @@
+{
+ "That isn't a Reticulum identity file.": "Это не файл профиля Reticulum.",
+ "Choose a network identity file or paste its key.": "Выберите файл частной сети или вставьте её ключ.",
+ "This device already has a network identity.": "На этом устройстве уже есть частная сеть.",
+ "Remove this device's network identity before importing another.": "Прежде чем импортировать другую частную сеть, удалите текущую.",
+ "This device has no network identity.": "На этом устройстве нет частной сети.",
+ "Turn off Private network on {0} first.": "Сначала выключите «Частная сеть» для {0}."
+}

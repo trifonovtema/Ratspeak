@@ -1,0 +1,10 @@
+{
+ "Name the area in 1 to {0} characters.": "Название области — от 1 до {0} {0|символа|символов|символов}.",
+ "Pick a zoom level of {0} or less.": "Выберите масштаб не больше {0}.",
+ "That area is not on the map.": "Этой области нет на карте.",
+ "That area is too big. Pick a smaller area or less detail.": "Область слишком большая. Выберите область поменьше или меньшую детализацию.",
+ "Too many saved areas. Delete one first.": "Слишком много сохранённых областей. Сначала удалите одну.",
+ "That saved area is gone.": "Этой сохранённой области больше нет.",
+ "Not a map tile.": "Это не тайл карты.",
+ "Too many tiles at once.": "Слишком много тайлов за раз."
+}

@@ -1,0 +1,8 @@
+{
+ "No BLE pairing in progress": "Сопряжение BLE не выполняется",
+ "address required": "Нужен адрес",
+ "Unknown or expired BLE bridge operation": "Неизвестная или устаревшая операция моста BLE",
+ "Invalid RNode interface mode": "Неверный режим интерфейса RNode",
+ "Invalid TCP bridge port": "Неверный порт моста TCP",
+ "name required": "Нужно имя"
+}

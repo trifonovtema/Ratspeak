@@ -1,0 +1,20 @@
+{
+ "Invalid voice Link ID": "Неверный ID голосового соединения",
+ "Invalid LXMF destination": "Неверный адрес назначения LXMF",
+ "Voice message format is automatic": "Формат голосовых сообщений выбирается автоматически",
+ "Voice calls require a 16-byte contact or identity hash": "Для звонка нужен 16-байтовый хеш контакта или профиля",
+ "Voice calls require a 16-byte hash": "Для звонка нужен 16-байтовый хеш",
+ "Voice answer requires the exact incoming link": "Для ответа нужно именно входящее соединение",
+ "Voice message recording session is invalid": "Сеанс записи голосового сообщения недействителен",
+ "Voice message staging was invalidated": "Подготовка голосового сообщения отменена",
+ "No active identity": "Нет активного профиля",
+ "Voice message staging is incomplete or expired": "Подготовка голосового сообщения не завершена или истекла",
+ "Voice message staging is invalid": "Подготовка голосового сообщения недействительна",
+ "Voice message is not valid bounded audio": "Голосовое сообщение содержит недопустимый звук",
+ "Voice memo data is too large": "Данные голосового сообщения слишком большие",
+ "Voice memo data is not valid base64": "Данные голосового сообщения — неверный base64",
+ "Voice message playback requires exactly one native source": "Для воспроизведения голосового сообщения нужен ровно один системный источник",
+ "Voice message playback lease is invalid": "Сеанс воспроизведения голосового сообщения недействителен",
+ "Voice memo not found": "Голосовое сообщение не найдено",
+ "Voice message staging is outside the recorder bound": "Подготовленное голосовое сообщение выходит за пределы записи"
+}

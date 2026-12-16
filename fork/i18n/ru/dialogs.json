@@ -1,0 +1,22 @@
+{
+ "Input": "Ввод",
+ "{0}-help": null,
+ "Dialog": "Диалог",
+ "The link text shows {0}, but it opens {1}.": "В тексте ссылки указан {0}, но открывается {1}.",
+ "This link hides its real address.{0}": "Эта ссылка скрывает свой настоящий адрес. {0:t}",
+ "It opens {0}.": "Открывается {0}.",
+ "This address uses international characters, which can imitate other websites.": "В адресе есть символы других алфавитов, которыми можно подделать другие сайты.",
+ "Could not copy the link": "Не удалось скопировать ссылку",
+ "Link copied": "Ссылка скопирована",
+ "Leaving Ratspeak": "Переход из Ratspeak",
+ "This link opens in your browser:": "Эта ссылка откроется в браузере:",
+ "Open anyway": "Всё равно открыть",
+ "Open link": "Открыть ссылку",
+ "Don't ask again for {0}": "Больше не спрашивать для {0}",
+ "Choose": "Выбор",
+ "Choose an action": "Выберите действие",
+ "Choices": "Варианты",
+ "Working…": "Выполняется…",
+ "rs-progress-mark rs-progress-mark--{0}": null,
+ "This took too long. Try again.": "Это заняло слишком много времени. Повторите попытку."
+}

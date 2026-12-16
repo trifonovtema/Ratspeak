@@ -1,0 +1,7 @@
+{
+ "session_id required": "Не указана партия",
+ "game session not found": "Партия не найдена",
+ "Active and pending games cannot be removed from history": "Текущие и ожидающие игры нельзя удалить из истории",
+ "session not found": "Сессия не найдена",
+ "no outbound envelope persisted for this session": "Для этой партии нет сохранённого исходящего пакета"
+}

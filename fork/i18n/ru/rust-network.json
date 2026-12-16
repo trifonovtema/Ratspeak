@@ -1,0 +1,14 @@
+{
+ "stamp cost must be 0..32": "Стоимость штампа должна быть от 0 до 32",
+ "Invalid identity": "Неверный профиль",
+ "Invalid manifest digest": "Неверный дайджест манифеста",
+ "Recovery manifest needs an absolute local path": "Для манифеста восстановления нужен абсолютный локальный путь",
+ "Trusted recovery requires both its manifest and approved SHA-256 digest": "Для доверенного восстановления нужны манифест и одобренный дайджест SHA-256",
+ "mode must be off | auto | manual": "Режим должен быть off | auto | manual",
+ "Offline Inbox node hash must be hex": "Хеш узла Офлайн-ящика должен быть шестнадцатеричным",
+ "Invalid log level": "Неверный уровень журнала",
+ "Invalid Activity capture request": "Неверный запрос записи журнала",
+ "Activity capture state changed": "Состояние записи журнала изменилось",
+ "Activity capture control is busy": "Управление записью журнала занято",
+ "Offline Inbox node hash must be 32 hex characters": "Хеш узла Офлайн-ящика должен состоять из 32 шестнадцатеричных символов"
+}

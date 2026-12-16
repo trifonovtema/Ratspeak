@@ -1,0 +1,19 @@
+{
+ "Relays on fast connections, radio included.": "Ретранслирует на быстрых подключениях, включая радио.",
+ "Always relay packets.": "Всегда ретранслировать пакеты.",
+ "Never relay packets.": "Никогда не ретранслировать пакеты.",
+ "Relaying is managed by Ratspeak’s shared service on this device.": "Ретрансляцией управляет общая служба Ratspeak на этом устройстве.",
+ "Could not change relaying": "Не удалось изменить ретрансляцию",
+ "Relay packets for other nodes on the network.": "Ретранслировать пакеты для других узлов сети.",
+ "Could not change Relay for other devices": "Не удалось изменить «Ретрансляция для других устройств»",
+ "IFAC size needs confirmation": "Нужно подтвердить размер IFAC",
+ "Confirm size": "Подтвердить размер",
+ "IFAC settings": "Настройки IFAC",
+ "Edit radio settings": "Изменить настройки радио",
+ "Edit interface": "Изменить интерфейс",
+ "Disconnect this device": "Отключить это устройство",
+ "Remove this interface": "Удалить этот интерфейс",
+ "Disconnect BLE LoRa radio \"{0}\"?": "Отключить радиомодуль LoRa по Bluetooth «{0}»?",
+ "Could not disconnect the Bluetooth LoRa radio": "Не удалось отключить радиомодуль LoRa по Bluetooth",
+ "Actions": "Действия"
+}

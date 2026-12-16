@@ -8,7 +8,7 @@
 // - Radio calls: what a Radio call sends: Codec2 700C, 1200 or 1300.
 // - Sound per radio packet: 400 ms, 800 ms or 1.2 s.
 //
-// The app has no translations: like the rest of it, these texts are English.
+// Like the rest of the app, these texts are English; fork/i18n translates them as shown.
 (function() {
     'use strict';
     window.RS = window.RS || {};

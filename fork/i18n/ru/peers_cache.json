@@ -1,0 +1,6 @@
+{
+ "RS.invoke unavailable": null,
+ "{0} hop{1}": "{0} {0|хоп|хопа|хопов}",
+ "Available": "Доступен",
+ "Voice: {0}": "Голос: {0}"
+}

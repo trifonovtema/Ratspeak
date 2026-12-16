@@ -1,0 +1,18 @@
+{
+ "Codec2 700C": "Codec2 700C",
+ "Codec2 1200": "Codec2 1200",
+ "Codec2 1300": "Codec2 1300",
+ "Codec2 1400": "Codec2 1400",
+ "Codec2 1600": "Codec2 1600",
+ "Codec2 2400": "Codec2 2400",
+ "Codec2 3200": "Codec2 3200",
+ "Opus": "Opus",
+ "Long press or press the menu key to change the format.": "Чтобы сменить формат, нажмите и удерживайте или нажмите клавишу меню.",
+ "Long press or right-click to change the format.": "Чтобы сменить формат, нажмите и удерживайте или щёлкните правой кнопкой.",
+ "Voice message format": "Формат голосовых сообщений",
+ "Voice messages:": "Голосовые сообщения:",
+ ", at most {0}": ", не дольше {0:t}",
+ "a minute": "минуты",
+ "Stopped at {0} seconds, the most a {1} voice message holds.": "Запись остановлена на {0} {0|секунде|секундах|секундах}: это предел голосового сообщения {1}.",
+ "Could not change the voice message format": "Не удалось изменить формат голосовых сообщений"
+}

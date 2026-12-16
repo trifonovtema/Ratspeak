@@ -1,0 +1,6 @@
+{
+ "ui-toast{0} is-entering": null,
+ "Open: {0}": "Открыть: {0}",
+ "{0} copied. It clears from the clipboard in a minute.": "Скопировано: {0:t}. Буфер обмена очистится через минуту.",
+ "Wait a moment before announcing again": "Подождите немного перед следующим объявлением"
+}

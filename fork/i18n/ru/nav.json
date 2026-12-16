@@ -1,0 +1,19 @@
+{
+ "Messages{0}": "Сообщения{0:t}",
+ ", {0} unread": ", непрочитанных: {0}",
+ "Channels{0}": "Каналы{0:t}",
+ "Expand sidebar": "Развернуть боковую панель",
+ "Could not copy your LXMF address": "Не удалось скопировать ваш адрес LXMF",
+ "{0}, open Identity": "{0}, открыть профиль",
+ "{0} waiting for you": "Ждут вас: {0}",
+ "More{0}": "Ещё{0:t}",
+ ", {0} waiting for you": ", ждут вас: {0}",
+ "transform 0.2s ease, opacity 0.2s ease": null,
+ "button, a, input, select, .selector-badge": null,
+ "transform 0.2s cubic-bezier(0.2, 0, 0, 1), opacity 0.2s ease": null,
+ "button, a, input, select, textarea, .selector-badge, .theme-toggle, .prop-toggle": null,
+ "transform 0.18s ease, opacity 0.18s ease": null,
+ "transform 0.18s cubic-bezier(0.2, 0, 0, 1), opacity 0.18s ease": null,
+ "button, a, input, select, .selector-badge, .map-canvas": null,
+ "Tap and hold to announce": "Нажмите и удерживайте, чтобы объявить о себе"
+}

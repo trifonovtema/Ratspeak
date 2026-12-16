@@ -1,0 +1,13 @@
+{
+ "Game view registry must load before four_in_a_row_view.js": null,
+ "Ring": "Кольцо",
+ "Node": "Узел",
+ "Four in a Row board": "Поле «Четыре в ряд»",
+ "Row {0}, column {1}:": "Ряд {0}, столбец {1}:",
+ "{0} signal": "сигнал «{0:t}»",
+ "Column drop controls": "Выбор столбца для хода",
+ "Column {0} is full": "Столбец {0} заполнен",
+ "Plays {0}": "Играет: {0:t}",
+ "Drop {0} in column {1}; lands in row {2}": "Бросить {0} в столбец {1}; фишка встанет в ряд {2}",
+ "Column {0}; wait for your turn": "Столбец {0}; дождитесь своего хода"
+}

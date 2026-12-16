@@ -1,0 +1,14 @@
+{
+ "msg_id must be 64 hex characters": "msg_id должен состоять из 64 шестнадцатеричных символов",
+ "The active session changed before the Activity request could run.": "Активный сеанс сменился до выполнения запроса к журналу.",
+ "Activity cursors must be canonical decimal-string u64 values.": "Курсоры журнала должны быть каноническими десятичными строками u64.",
+ "Activity event sequences must be greater than zero.": "Номера событий журнала должны быть больше нуля.",
+ "Activity replay limits are outside the supported bounds.": "Ограничения повтора журнала вне допустимых пределов.",
+ "Activity capture profile must be normal or trace.": "Профиль записи журнала должен быть normal или trace.",
+ "A Trace duration cannot be used with the normal capture profile.": "Длительность Trace нельзя использовать с профилем записи normal.",
+ "Trace seconds must be a canonical decimal-string u64 greater than zero.": "Секунды Trace должны быть канонической десятичной строкой u64 больше нуля.",
+ "A limited Trace capture cannot exceed 24 hours.": "Ограниченная запись Trace не может длиться дольше 24 ч.",
+ "Trace duration must be platform_default, until_stopped, or limited.": "Длительность Trace должна быть platform_default, until_stopped или limited.",
+ "The requested Activity field is not revealable.": "Запрошенное поле журнала нельзя раскрыть.",
+ "The Activity request is invalid.": "Некорректный запрос к журналу."
+}

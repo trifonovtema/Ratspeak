@@ -1,0 +1,7 @@
+{
+ "{0} must be 6-8 characters": "{0:t}: нужно от 6 до 8 символов",
+ "Could not verify the inserted security key; hardware operation was cancelled.": "Не удалось проверить вставленный ключ безопасности, операция отменена.",
+ "This security key backs the active hardware identity. Confirm overwrite before replacing its keys.": "Этот ключ безопасности хранит активный аппаратный профиль. Подтвердите перезапись, прежде чем заменять его ключи.",
+ "Invalid hash": "Неверный хеш",
+ "Identity is not a hardware key identity": "Профиль не привязан к аппаратному ключу"
+}
