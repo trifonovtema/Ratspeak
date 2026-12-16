@@ -86,6 +86,7 @@ object RatspeakLanguage {
             .edit().putString(KEY, wanted).apply()
         if (language == wanted) return
         language = wanted
+        RatspeakService.refreshLanguage()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
         val english = russian.entries.associate { (en, ru) -> ru to en }

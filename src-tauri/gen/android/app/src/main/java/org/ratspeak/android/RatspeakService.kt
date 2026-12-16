@@ -51,6 +51,13 @@ class RatspeakService : Service() {
 
         internal fun lastMicrophoneFailureCode(): String = lastMicrophoneFailure
 
+        /** This fork: the background notification again, in the app's new language. */
+        internal fun refreshLanguage() {
+            val service = activeService ?: return
+            service.getSystemService(NotificationManager::class.java)
+                ?.notify(NOTIFICATION_ID, service.buildNotification(service.lastKnownPeerCount))
+        }
+
         /** No session left for this service to keep alive: a failed start, or Shut down. */
         internal fun stopActive() {
             val service = activeService ?: return
