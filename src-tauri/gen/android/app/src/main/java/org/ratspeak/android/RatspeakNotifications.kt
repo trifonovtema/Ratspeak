@@ -85,13 +85,21 @@ object RatspeakNotifications {
         DELIVERY_FAILED
     }
 
-    /** This fork: withdraws the SOS alarms once the SOS is seen in the app. */
+    /**
+     * This fork: withdraws the SOS alarms once the app is in front of the
+     * user (RatspeakAlertSound.screenShown), where the page shows the SOS;
+     * with a route ("lxmf:<hash>", the alert's group), only that contact's,
+     * whose SOS is over.
+     */
     @JvmStatic
-    fun withdrawSos(context: Context): Int = try {
+    @JvmOverloads
+    fun withdrawSos(context: Context, route: String? = null): Int = try {
         val manager = context.applicationContext.getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             for (shown in manager.activeNotifications) {
-                if (shown.notification.channelId == RatspeakService.SOS_CHANNEL_ID) {
+                if (shown.notification.channelId == RatspeakService.SOS_CHANNEL_ID &&
+                    (route == null || shown.notification.group == route)
+                ) {
                     manager.cancel(shown.tag, shown.id)
                 }
             }
@@ -177,7 +185,7 @@ object RatspeakNotifications {
             }
             payload.route?.let { builder.setGroup(it) }
             val notification = builder.build()
-            // An SOS repeats its alarm until it is seen (sos.js withdraws it).
+            // An SOS repeats its alarm until it is seen (RatspeakAlertSound.screenShown).
             if (sos) notification.flags = notification.flags or Notification.FLAG_INSISTENT
             delivery.post(context, id, notification)
             SENT
@@ -234,7 +242,10 @@ object RatspeakNotifications {
         val sound = Uri.Builder()
             .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
             .authority(context.packageName)
-            .appendPath(R.raw.ratspeak_sos_siren.toString())
+            // By name: a channel keeps its sound for good, and a resource id
+            // can change in the next build.
+            .appendPath("raw")
+            .appendPath("ratspeak_sos_siren")
             .build()
         return NotificationChannel(
             RatspeakService.SOS_CHANNEL_ID, "SOS", NotificationManager.IMPORTANCE_HIGH,

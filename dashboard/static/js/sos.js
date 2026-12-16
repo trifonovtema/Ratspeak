@@ -449,6 +449,7 @@
         _alerts[alert.dest_hash] = alert;
         mapChanged();
         if (alert.state !== 'active') {
+            withdrawAlarm(alert.dest_hash);
             if (_shown && _shown.hash === alert.dest_hash) closeAlert();
             if (known && known.state === 'active') toast(nameFor(alert) + ' is safe: their SOS is over.', 'toast-success', 6000);
             return;
@@ -548,13 +549,21 @@
     // A siren while the alarm is on screen, for a minute at most: from Web
     // Audio, or on Android, whose page has no audio of its own, from the
     // app (RatspeakAlertSound.kt), which plays it only while the app is on
-    // screen. Stopping it there also withdraws the SOS notification, which
-    // repeats its alarm until it is seen.
+    // screen and withdraws the SOS notifications, whose alarm repeats until
+    // the app is seen.
     function _androidSiren() {
         var bridge = window.RatspeakAndroid;
         if (!bridge || typeof bridge.playSosSiren !== 'function' ||
             typeof bridge.stopSosSiren !== 'function') return null;
         return bridge;
+    }
+
+    // An SOS that is over takes its Android alarm notification with it; the
+    // others stay until the app is seen.
+    function withdrawAlarm(hash) {
+        var bridge = window.RatspeakAndroid;
+        if (!bridge || typeof bridge.withdrawSosAlarm !== 'function') return;
+        try { bridge.withdrawSosAlarm(hash); } catch (_) {}
     }
 
     function startSiren() {

@@ -41,6 +41,8 @@ impl NativeNotifier for TauriNotifier {
     }
 
     // This fork: an incoming call's alert goes once the call stops ringing.
+    // Android withdraws its SOS alarms itself, only once the app is in front
+    // of the user (RatspeakAlertSound.screenShown), not just started.
     #[cfg(target_os = "ios")]
     fn withdraw(&self, notification_id: i32) {
         if self

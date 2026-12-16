@@ -3,6 +3,7 @@ package org.ratspeak.android
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
@@ -119,6 +120,8 @@ class MainActivity : TauriActivity() {
         // IllegalArgumentException on malformed input.
         private val BLE_MAC_RE = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
         private val BLE_OPERATION_RE = Regex("^[0-9A-Fa-f]{32}$")
+        // This fork: a contact's LXMF hash, as routes carry it (lowercase).
+        private val SOS_HASH = Regex("^[0-9a-f]{32}$")
 
         /** This fork: the tones' rate, for the ring RatspeakAlertSound plays. */
         internal const val TONE_SAMPLE_RATE = CALL_RINGTONE_SAMPLE_RATE
@@ -540,13 +543,16 @@ class MainActivity : TauriActivity() {
         super.onPause()
     }
 
-    override fun onStart() {
-        super.onStart()
-        // This fork: an SOS still on screen sounds its siren again, and the
-        // alarm notification, its sound in the background, is seen now.
-        if (RatspeakAlertSound.screenShown(applicationContext)) {
-            RatspeakNotifications.withdrawSos(applicationContext)
-        }
+    // This fork: the app is in front of the user once its window has focus
+    // and the phone is unlocked. Started is not enough: an SOS's full-screen
+    // intent starts the activity behind the lock screen, where no one sees
+    // it, and its alarm notification has to keep sounding.
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) return
+        val keyguard = getSystemService(KeyguardManager::class.java)
+        if (keyguard?.isKeyguardLocked == true) return
+        RatspeakAlertSound.screenShown(applicationContext)
     }
 
     override fun onStop() {
@@ -1969,9 +1975,10 @@ class MainActivity : TauriActivity() {
             }
         }
 
-        // This fork: the SOS siren (sos.js), only while the app is on screen;
-        // stopping it also withdraws the SOS alarm notification, which
-        // repeats until it is seen.
+        // This fork: the SOS siren (sos.js), only while the app is on screen.
+        // Stopping it leaves the SOS alarm notifications alone: the page also
+        // stops it in the background, when another contact's SOS takes the
+        // screen or an SOS ends.
         @JavascriptInterface
         fun playSosSiren(): Boolean {
             return RatspeakAlertSound.requestSiren(applicationContext)
@@ -1980,7 +1987,13 @@ class MainActivity : TauriActivity() {
         @JavascriptInterface
         fun stopSosSiren() {
             RatspeakAlertSound.cancelSiren()
-            RatspeakNotifications.withdrawSos(applicationContext)
+        }
+
+        // This fork: a contact's SOS is over, so its alarm notification goes.
+        @JavascriptInterface
+        fun withdrawSosAlarm(hash: String) {
+            if (!SOS_HASH.matches(hash)) return
+            RatspeakNotifications.withdrawSos(applicationContext, "lxmf:$hash")
         }
 
         @JavascriptInterface

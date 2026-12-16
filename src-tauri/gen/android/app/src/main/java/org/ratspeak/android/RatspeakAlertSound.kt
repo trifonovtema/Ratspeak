@@ -29,7 +29,9 @@ import android.os.VibratorManager
  * screen (sos.js); Android's page has no Web Audio of its own. It plays as
  * an alarm, for a minute at most, and only while the app is on screen: in
  * the background the SOS notification sounds the same siren, and the app's
- * waits for it to come back.
+ * waits for it to come back. "On screen" is MainActivity's window in focus
+ * on an unlocked phone; the SOS alarm notifications are withdrawn then, as
+ * seen, so the two sirens never play together.
  */
 object RatspeakAlertSound {
     private const val TAG = "RatspeakAlertSound"
@@ -51,8 +53,13 @@ object RatspeakAlertSound {
     private var sirenWanted = false
     private var onScreen = false
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
-        // Another call (a phone call) takes over: stop ringing over it.
-        if (change == AudioManager.AUDIOFOCUS_LOSS) handler.post { stopRingNow() }
+        // Another call (a phone call, which takes focus only for a while)
+        // takes over: stop ringing over it.
+        if (change == AudioManager.AUDIOFOCUS_LOSS ||
+            change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
+        ) {
+            handler.post { stopRingNow() }
+        }
     }
 
     private var appContext: Context? = null
@@ -177,7 +184,9 @@ object RatspeakAlertSound {
 
     /**
      * The page wants the SOS siren: it plays now if the app is on screen, or
-     * once it comes back. True when it plays or waits to.
+     * once it comes back. True when it plays or waits to. The page may ask
+     * only after the app came back (its script waits in the background); the
+     * alarm notifications were withdrawn then, so the siren plays alone.
      */
     @JvmStatic
     @Synchronized
@@ -194,11 +203,16 @@ object RatspeakAlertSound {
         stopSirenNow()
     }
 
-    /** The app is on screen (MainActivity.onStart); true when a waiting siren starts. */
+    /**
+     * The app is in front of the user (MainActivity.onWindowFocusChanged):
+     * the SOS alarm notifications are seen, and a waiting siren starts in
+     * their place. True when it starts.
+     */
     @JvmStatic
     @Synchronized
     fun screenShown(context: Context): Boolean {
         onScreen = true
+        RatspeakNotifications.withdrawSos(context)
         return sirenWanted && sirenTrack == null && startSiren(context)
     }
 
