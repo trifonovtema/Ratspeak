@@ -83,7 +83,8 @@ object RatspeakTextShares {
     }
 
     private fun showError(message: String) {
-        main.post { Toast.makeText(context(), message, Toast.LENGTH_LONG).show() }
+        // This fork: in the app's language.
+        main.post { Toast.makeText(context(), RatspeakLanguage.t(context(), message), Toast.LENGTH_LONG).show() }
     }
 
     private fun key(create: Boolean): SecretKey {

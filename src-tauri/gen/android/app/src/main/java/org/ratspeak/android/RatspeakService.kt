@@ -246,28 +246,28 @@ class RatspeakService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
-            CHANNEL_ID, "Ratspeak Background",
+            CHANNEL_ID, RatspeakLanguage.t(this, "Ratspeak Background"), // This fork: the app's language.
             NotificationManager.IMPORTANCE_LOW
-        ).apply { description = "Keeps mesh network connections active" }
+        ).apply { description = RatspeakLanguage.t(this@RatspeakService, "Keeps mesh network connections active") }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun createMessageNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
-            MSG_CHANNEL_ID, "Messages",
+            MSG_CHANNEL_ID, RatspeakLanguage.t(this, "Messages"), // This fork: the app's language.
             NotificationManager.IMPORTANCE_HIGH
-        ).apply { description = "New message notifications" }
+        ).apply { description = RatspeakLanguage.t(this@RatspeakService, "New message notifications") }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
     private fun createCallNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val channel = NotificationChannel(
-            CALL_CHANNEL_ID, "Calls",
+            CALL_CHANNEL_ID, RatspeakLanguage.t(this, "Calls"), // This fork: the app's language.
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
-            description = "Incoming call notifications"
+            description = RatspeakLanguage.t(this@RatspeakService, "Incoming call notifications")
             enableVibration(true)
             lockscreenVisibility = Notification.VISIBILITY_PUBLIC
         }
@@ -298,7 +298,7 @@ class RatspeakService : Service() {
         }
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Ratspeak")
-            .setContentText(text)
+            .setContentText(RatspeakLanguage.t(this, text)) // This fork: the app's language.
             .setSmallIcon(R.drawable.ic_notification)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(true)

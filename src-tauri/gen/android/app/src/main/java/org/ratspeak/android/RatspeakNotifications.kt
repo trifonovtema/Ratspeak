@@ -211,9 +211,10 @@ object RatspeakNotifications {
         }
         val calls = id == RatspeakService.CALL_CHANNEL_ID
         val channel = NotificationChannel(
-            id, if (calls) "Calls" else "Messages", NotificationManager.IMPORTANCE_HIGH,
+            // This fork: the app's language.
+            id, RatspeakLanguage.t(context, if (calls) "Calls" else "Messages"), NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = if (calls) "Incoming call notifications" else "New message notifications"
+            description = RatspeakLanguage.t(context, if (calls) "Incoming call notifications" else "New message notifications")
             if (calls) {
                 enableVibration(true)
                 lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -225,9 +226,9 @@ object RatspeakNotifications {
     /** This fork: calls while the app rings by itself; the ring is their sound. */
     @RequiresApi(Build.VERSION_CODES.O)
     internal fun quietCallChannel(): NotificationChannel = NotificationChannel(
-        CALL_QUIET_CHANNEL_ID, "Calls while ringing", NotificationManager.IMPORTANCE_HIGH,
+        CALL_QUIET_CHANNEL_ID, RatspeakLanguage.t(null, "Calls while ringing"), NotificationManager.IMPORTANCE_HIGH,
     ).apply {
-        description = "Incoming calls while Ratspeak plays its own ring"
+        description = RatspeakLanguage.t(null, "Incoming calls while Ratspeak plays its own ring")
         setSound(null, null)
         enableVibration(false)
         lockscreenVisibility = Notification.VISIBILITY_PUBLIC
@@ -250,7 +251,7 @@ object RatspeakNotifications {
         return NotificationChannel(
             RatspeakService.SOS_CHANNEL_ID, "SOS", NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "A contact's SOS: a siren until it is seen"
+            description = RatspeakLanguage.t(context, "A contact's SOS: a siren until it is seen")
             setSound(
                 sound,
                 AudioAttributes.Builder()

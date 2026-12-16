@@ -1679,6 +1679,12 @@ class MainActivity : TauriActivity() {
             applySystemBarColorMode(mode)
         }
 
+        // This fork: the page's language, for Android's own words.
+        @JavascriptInterface
+        fun setUiLanguage(language: String) {
+            RatspeakLanguage.set(this@MainActivity, language)
+        }
+
         @JavascriptInterface
         fun submitBleRnodePin(operationToken: String, nativeGeneration: String, pin: String): Boolean {
             if (!BLE_OPERATION_RE.matches(operationToken)) return false
