@@ -1488,6 +1488,7 @@ pub fn run() {
                 ratspeak_tauri::commands::voice_radio::voice_ringtone,
                 ratspeak_tauri::commands::alerts::message_alert, // This fork: the iPhone's message sound.
                 ratspeak_tauri::commands::alerts::keep_running, // This fork: the iPhone keeps running in the background.
+                ratspeak_tauri::fork_i18n::set_ui_language, // This fork: notifications and the tray in the app's language.
                 #[cfg(feature = "lxst-voice")]
                 ratspeak_tauri::commands::voice::voice_memo_start,
                 ratspeak_tauri::commands::voice::voice_memo_format,
@@ -1595,6 +1596,8 @@ pub fn run() {
                 app.manage(std::sync::Arc::clone(state));
                 #[cfg(any(target_os = "android", target_os = "ios"))]
                 mobile_native::install(state);
+                // This fork: the app's language, before the page tells it.
+                ratspeak_tauri::fork_i18n::load(&state.db);
                 // This fork: background silence keeps the iPhone app running.
                 #[cfg(target_os = "ios")]
                 ratspeak_tauri::keep_running::set_enabled(ratspeak_tauri::keep_running::load(
@@ -1957,9 +1960,19 @@ fn install_desktop_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     use tauri::menu::{Menu, MenuItem};
     use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 
-    let show = MenuItem::with_id(app, TRAY_SHOW_ID, "Show Ratspeak", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, TRAY_QUIT_ID, "Quit Ratspeak", true, None::<&str>)?;
+    // This fork: in the app's language (ratspeak_tauri::fork_i18n).
+    use ratspeak_tauri::fork_i18n::text;
+    let show = MenuItem::with_id(app, TRAY_SHOW_ID, text("Show Ratspeak"), true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, TRAY_QUIT_ID, text("Quit Ratspeak"), true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&show, &quit])?;
+    {
+        let (show, quit) = (show.clone(), quit.clone());
+        ratspeak_tauri::fork_i18n::on_change(move |language| {
+            use ratspeak_tauri::fork_i18n::text_in;
+            let _ = show.set_text(text_in(language, "Show Ratspeak"));
+            let _ = quit.set_text(text_in(language, "Quit Ratspeak"));
+        });
+    }
 
     let mut tray = TrayIconBuilder::with_id("ratspeak")
         .menu(&menu)

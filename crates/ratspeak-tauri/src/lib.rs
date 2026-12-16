@@ -14,6 +14,8 @@ pub mod diagnostic_writer;
 pub mod diagnostics;
 pub mod emitter;
 pub mod error;
+// This fork: notifications and the tray in the app's language.
+pub mod fork_i18n;
 pub mod invoke_gate;
 pub mod notifier;
 pub mod process;

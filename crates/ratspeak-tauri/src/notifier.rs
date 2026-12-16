@@ -21,6 +21,8 @@ impl TauriNotifier {
 
 impl NativeNotifier for TauriNotifier {
     fn notify(&self, notification: NativeNotification) {
+        // This fork: in the language chosen in Settings.
+        let notification = crate::fork_i18n::notification(notification);
         #[cfg(target_os = "android")]
         android::notify(notification);
         #[cfg(not(target_os = "android"))]

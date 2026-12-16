@@ -47,6 +47,7 @@ pub(crate) const IDENTITY_FREE: &[&str] = &[
     // App settings.
     "api_app_settings",
     "api_notification_settings",
+    "set_ui_language", // This fork: the app's language.
     "set_appearance",
     "set_native_theme",
     "set_text_scale",
@@ -130,6 +131,7 @@ pub(crate) const LOCK_FREE: &[&str] = &[
     // App settings.
     "api_app_settings",
     "api_notification_settings",
+    "set_ui_language", // This fork: the app's language.
     "set_appearance",
     "set_native_theme",
     "set_text_scale",
