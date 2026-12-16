@@ -60,7 +60,7 @@
  "Phones host poorly while Ratspeak is in the background.": "Телефоны плохо справляются с размещением, когда Ratspeak работает в фоне.",
  "Stores messages for other people on this device.": "Хранит сообщения для других людей на этом устройстве.",
  "Hosting unavailable": "Размещение недоступно",
- "Identity: {0}": "Профиль: {0:t}",
+ "Identity: {0}": "Профиль: {0}",
  "Preparing inbox storage…": "Подготовка хранилища ящика…",
  "Inbox storage is not ready.": "Хранилище ящика не готово.",
  "Current identity": "Текущий профиль",

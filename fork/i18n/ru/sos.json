@@ -34,7 +34,7 @@
  "No one yet. They get your SOS and where you are.": "Пока никого. Выбранные контакты получат ваш SOS и местоположение.",
  "{0} is safe: their SOS is over.": "{0} в безопасности: SOS завершён.",
  "No location yet: it comes with their next update.": "Местоположения пока нет: оно придёт со следующим обновлением.",
- "Location from {0}": "Местоположение: {0:t}",
+ "Location from {0}": "Местоположение: {0}",
  "Since {0} · {1}": "С {0} · {1:t}",
  "Seen, on my way": "Вижу, уже иду",
  "Show on map": "Показать на карте",

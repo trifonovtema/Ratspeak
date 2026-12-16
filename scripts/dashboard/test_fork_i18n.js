@@ -91,13 +91,12 @@ assert.strictEqual(t._lookup('Unknown words'), null);
 (function() {
     var page = load();
     page.i18n.setPreference('ru');
-    page.i18n._compile({ 'Opus for the Internet.': 'Opus для интернета.', 'Now: {0}': 'Сейчас: {0:t}', 'Online': 'В сети' }, 'ru');
+    page.i18n._compile({ 'Opus for the Internet.': 'Opus для интернета.', 'Now: Opus.': 'Сейчас: Opus.', 'Online': 'В сети', '{0} hops away': '{0} хопа' }, 'ru');
     assert.strictEqual(page.i18n.translate('Opus for the Internet. Now: Opus.'), 'Opus для интернета. Сейчас: Opus.');
-    assert.strictEqual(page.i18n.translate('Online · 3 hops away'), 'В сети · 3 hops away');
+    assert.strictEqual(page.i18n.translate('Online · 3 hops away'), 'В сети · 3 хопа');
+    assert.strictEqual(page.i18n.translate('Online · gone fishing'), null, 'an unknown part keeps it all English');
     assert.strictEqual(page.i18n.translate('Nothing known. At all.'), null);
     assert.strictEqual(page.i18n.translate('Принимать от: Online'), 'Принимать от: В сети');
-    assert.strictEqual(page.i18n.translate('Opus for the Internet. Now: Online.'), 'Opus для интернета. Сейчас: Online.');
-    assert(page.i18n.missing().some(function(m) { return m.text === '3 hops away'; }), 'an unknown part is noted');
 })();
 
 // The Russian catalog: values keep the placeholders and slots they use.
@@ -120,6 +119,32 @@ keys.forEach(function(key) {
     var slots = (key.match(/<\d>/g) || []).sort().join();
     assert.strictEqual((value.match(/<\d>/g) || []).sort().join(), slots, key + ': element slots differ');
 });
+
+// What people write stays as written (staff review probes).
+(function() {
+    var page = load();
+    page.i18n.setPreference('ru');
+    var t = page.i18n;
+    ['meet at noon', 'to the station', 'Call me', 'I won', 'From Ann:'].forEach(function(text) {
+        assert.strictEqual(t.translate(text), null, text + ' is not the app\'s words');
+    });
+    assert.strictEqual(t.translate('This will leave General and connect to your hub.'), 'Вы выйдете из General и подключитесь к своему хабу.');
+    assert.strictEqual(t.translate('Switch to Main?'), 'Переключиться на Main?');
+    assert.strictEqual(t.translate('Location from Map'), 'Местоположение: Map');
+    assert.strictEqual(t.translate('3 hops'), '3 хопа', 'a number still fills a short template');
+    assert.strictEqual(t.translate('12 MB'), '12 МБ');
+    assert.strictEqual(t.translate('Sent 5 min ago'), null, 'no half-translated text');
+    assert.strictEqual(t.translate('Saw it. Then we left.'), null, 'no half-translated sentences');
+    assert.strictEqual(t._previewText('No'), null, 'a chat preview is never translated');
+    assert.strictEqual(t._previewText('Map'), null);
+    assert.strictEqual(t._previewText('You: meet at noon'), 'Вы: meet at noon');
+    assert.strictEqual(t._previewText(' · You: No'), ' · Вы: No');
+    assert.strictEqual(t._previewText('No messages yet'), 'Сообщений пока нет');
+    ['bdi', '.msg-text', '.msg-thread', '.msg-file-name', '#lxst-incoming-call-name', '#lxst-call-strip-title',
+        '#channel-owned-hub-name', '#identity-detail-name', '.channel-join-preview'].forEach(function(selector) {
+        assert(t._skip.split(',').indexOf(selector) !== -1, selector + ' is never translated');
+    });
+})();
 
 // Dates and times: Russian and 24-hour in Russian; upstream's English otherwise.
 (function() {

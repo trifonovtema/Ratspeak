@@ -32,14 +32,22 @@
     // What people wrote: message bodies, channel messages, quoted previews,
     // and anything marked translate="no" or editable. .msg-meta (time and
     // delivery mark) sits inside .msg-text and is ours again.
-    // People's words and names (upstream puts names in <bdi dir="auto">).
-    var SKIP = '[translate="no"],[contenteditable=""],[contenteditable="true"],bdi,.msg-text,.ch-msg-text,.msg-subject,.msg-quote>b,.msg-quote>span,.md';
+    // People's words and names: upstream puts most names in <bdi dir="auto">;
+    // the rest are thread labels, file names, call peers, hub, channel,
+    // identity and interface names.
+    var SKIP = '[translate="no"],[contenteditable=""],[contenteditable="true"],bdi,.msg-text,.ch-msg-text,.msg-subject,.msg-quote>b,.msg-quote>span,.md,' +
+        '.msg-thread,.msg-title-hash,.msg-file-name,.fab-picker-name,.hub-iface-name,.ch-member h3,' +
+        '.channel-hub-greeting-source,.channel-connection-context strong,.channel-connection-summary-copy strong,.channel-join-preview,' +
+        '#lxst-incoming-call-name,#lxst-call-strip-title,#lxst-call-global-title,#channel-owned-hub-name,#identity-detail-name';
+    // A chat row's preview: the last message, after "You: " or a thread label.
+    var PREVIEW = '.msg-conv-row .ui-row-sub .t';
     var ALLOW = '.msg-meta';
     var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, TEXTAREA: 1, TITLE: 1, INPUT: 1, SELECT: 0 };
     // Fields: what is typed stays as it is, their placeholder and title are translated.
     var FIELDS = { INPUT: 1, TEXTAREA: 1 };
     var PHRASE = { A: 1, B: 1, STRONG: 1, EM: 1, I: 1, CODE: 1, SPAN: 1, KBD: 1, SMALL: 1, TIME: 1, ABBR: 1, MARK: 1, U: 1, S: 1, SUB: 1, SUP: 1, Q: 1, CITE: 1, BDI: 1, BR: 1, BUTTON: 1 };
     var MISSING_CAP = 4000;
+    var WEAK_LETTERS = 8;
 
     var _lang = 'en';
     var _catalog = null;
@@ -113,17 +121,23 @@
             }
             var order = [];
             var literal = 0;
+            var letters = 0;
             var source = norm.split(/(\{\d\})/).map(function(part) {
                 var m = /^\{(\d)\}$/.exec(part);
                 if (!m) {
                     literal += part.length;
+                    letters += (part.match(/[A-Za-z]/g) || []).length;
                     return _escapeRe(part);
                 }
                 order.push(+m[1]);
                 // May be empty: upstream adds optional tails ("s", " · 3").
                 return '(.*?)';
             }).join('');
-            _templates.push({ re: new RegExp('^' + source + '$'), order: order, value: value, literal: literal });
+            // "{0} at {1}", "Call {0}", "to {0}": so few words of its own that
+            // what people write matches too ("meet at noon", "Call me").
+            // It applies only when what it holds is a number or already
+            // translated ("3 hops", "Last heard в четверг в 12:49").
+            _templates.push({ re: new RegExp('^' + source + '$'), order: order, value: value, literal: literal, weak: letters < WEAK_LETTERS, dot: norm.indexOf('·') !== -1 });
         });
         // The most specific template first: more literal text wins.
         _templates.sort(function(a, b) { return b.literal - a.literal; });
@@ -178,6 +192,9 @@
             var t = _templates[i];
             var m = t.re.exec(core);
             if (!m) continue;
+            if (t.weak && !m.slice(1).every(_plain)) continue;
+            // "Online · 3 hops away" is two parts: no capture spans a "·" the key lacks.
+            if (!t.dot && m.slice(1).some(function(c) { return /\S · \S/.test(c); })) continue;
             var captures = [];
             for (var j = 0; j < t.order.length; j++) captures[t.order[j]] = m[j + 1];
             out = _fill(t.value, captures);
@@ -208,19 +225,24 @@
     function _pieces(core) {
         var split = _split(core);
         if (!split) return null;
-        var any = false, unknown = [];
+        // All or nothing: a half-translated sentence is most likely
+        // something a person wrote.
+        var any = false, whole = true;
         var out = split.parts.map(function(part) {
             var piece = _norm(part);
             if (!/[A-Za-z]/.test(piece) || _quiet.has(piece)) return part;
             var value = _lookup(piece);
             if (value == null) value = _pieces(piece);
-            if (value == null || value === piece) { unknown.push(piece); return part; }
+            if (value == null || value === piece) { whole = false; return part; }
             any = true;
             return value;
         });
-        if (!any) return null;
-        unknown.forEach(function(piece) { _note(piece, 'part'); });
-        return out.join(split.glue);
+        return any && whole ? out.join(split.glue) : null;
+    }
+
+    // A number with at most a short unit ("3", "12 MB", "-90 dBm"), or no English at all.
+    function _plain(capture) {
+        return !/[A-Za-z]/.test(capture) || /^\s*[-+−~≈]?\d[\d\s.,:%×\/–-]*\s?[A-Za-zµ]{0,4}\.?\s*$/.test(capture);
     }
 
     function _worthNoting(core) {
@@ -268,6 +290,16 @@
         return !(allow && skip.contains(allow));
     }
 
+    // In a chat row's preview only the app's own words change: "No messages
+    // yet" and the "You: " before your last message. The message stays.
+    function _previewText(value) {
+        var core = _norm(value);
+        if (core === 'No messages yet') return translate(value);
+        var m = /^(\s*(?:·\s*)?)You: /.exec(value);
+        var you = m && _lookup('You:');
+        return you ? m[1] + you + ' ' + value.slice(m[0].length) : null;
+    }
+
     function _textNode(node) {
         if (_ours.has(node)) return;
         var value = node.nodeValue;
@@ -277,10 +309,12 @@
             if (seen) _texts.delete(node);
             return;
         }
-        var out = translate(value);
+        var parent = node.parentElement;
+        var preview = parent && parent.closest && parent.closest(PREVIEW);
+        var out = preview ? _previewText(value) : translate(value);
         if (out == null) {
             if (seen) _texts.delete(node);
-            if (value && value.trim()) _note(_norm(value), node.parentElement && node.parentElement.tagName);
+            if (!preview && value && value.trim()) _note(_norm(value), parent && parent.tagName);
             return;
         }
         _texts.set(node, { orig: value, out: out });
@@ -407,7 +441,7 @@
             if (skipped && !node.querySelector(ALLOW)) return;
             if (!skipped) {
                 _attributes(node);
-                _mixedElement(node);
+                if (!node.matches(PREVIEW)) _mixedElement(node);
             }
         }
         var child = node.firstChild;
@@ -798,7 +832,9 @@
         missing: missing,
         mount: mount,
         _compile: _compile,
-        _lookup: _lookup
+        _lookup: _lookup,
+        _previewText: _previewText,
+        _skip: SKIP
     };
 
     if (typeof document !== 'undefined' && document.documentElement) {

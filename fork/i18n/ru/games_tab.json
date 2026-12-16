@@ -160,7 +160,7 @@
  "Recent": "Недавние",
  "Opponent": "Соперник",
  "Challenge": "Вызвать",
- "to {0}": "на игру «{0:t}»",
+ "to {0}": null,
  "Send challenge": "Отправить вызов",
  "Add a contact to start a game.": "Добавьте контакт, чтобы начать игру.",
  "Choose a game and an opponent.": "Выберите игру и соперника.",

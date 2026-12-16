@@ -165,7 +165,7 @@
  "selected messages": "выбранные сообщения",
  "{0} selected": "Выбрано: {0}",
  "The other person": "Собеседник",
- "{0} be removed from this device only. {1} still has their copy. This can’t be undone.{2}": "{0:t} только с этого устройства. {1:t} сохранит свою копию. Это нельзя отменить. {2:t}",
+ "{0} be removed from this device only. {1} still has their copy. This can’t be undone.{2}": "{0:t} только с этого устройства. {1} сохранит свою копию. Это нельзя отменить. {2:t}",
  "It will": "Сообщение будет удалено",
  "They will": "Сообщения будут удалены",
  "Photos and files in {0} will be deleted from this device too.": "Фото и файлы из {0:t} тоже будут удалены с этого устройства.",
