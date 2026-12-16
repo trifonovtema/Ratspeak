@@ -16,17 +16,17 @@ use crate::error::{AppError, AppResult};
 use crate::state::AppState;
 
 /// The settings key the page's choice is kept under, as `en` or `ru`.
-pub const SETTING: &str = "fork_ui_language";
+const SETTING: &str = "fork_ui_language";
 
 /// A language of the app's words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Language {
+enum Language {
     English,
     Russian,
 }
 
 impl Language {
-    pub fn parse(code: &str) -> Option<Self> {
+    fn parse(code: &str) -> Option<Self> {
         match code.trim().to_ascii_lowercase().get(..2) {
             Some("en") => Some(Self::English),
             Some("ru") => Some(Self::Russian),
@@ -34,7 +34,7 @@ impl Language {
         }
     }
 
-    pub fn code(self) -> &'static str {
+    fn code(self) -> &'static str {
         match self {
             Self::English => "en",
             Self::Russian => "ru",
@@ -43,11 +43,11 @@ impl Language {
 }
 
 static LANGUAGE: AtomicU8 = AtomicU8::new(0);
-type Listener = Box<dyn Fn(Language) + Send + Sync>;
+type Listener = Arc<dyn Fn() + Send + Sync>;
 static LISTENERS: Mutex<Vec<Listener>> = Mutex::new(Vec::new());
 
 /// The language notifications and the tray use now.
-pub fn language() -> Language {
+fn language() -> Language {
     if LANGUAGE.load(Ordering::Acquire) == 1 {
         Language::Russian
     } else {
@@ -56,21 +56,26 @@ pub fn language() -> Language {
 }
 
 /// Switches the language and tells whoever listens (the tray).
-pub fn set_language(language: Language) {
+fn set_language(language: Language) {
     let value = if language == Language::Russian { 1 } else { 0 };
-    if LANGUAGE.swap(value, Ordering::AcqRel) != value
-        && let Ok(listeners) = LISTENERS.lock()
-    {
-        for listener in listeners.iter() {
-            listener(language);
-        }
+    if LANGUAGE.swap(value, Ordering::AcqRel) == value {
+        return;
+    }
+    // Not under the lock: a listener may wait for the main thread
+    // (MenuItem::set_text), which may be registering one.
+    let listeners = LISTENERS
+        .lock()
+        .map(|listeners| listeners.clone())
+        .unwrap_or_default();
+    for listener in listeners {
+        listener();
     }
 }
 
-/// Called with the new language whenever it changes.
-pub fn on_change(listener: impl Fn(Language) + Send + Sync + 'static) {
+/// Called whenever the language changes; `text` gives the new words.
+pub fn on_change(listener: impl Fn() + Send + Sync + 'static) {
     if let Ok(mut listeners) = LISTENERS.lock() {
-        listeners.push(Box::new(listener));
+        listeners.push(Arc::new(listener));
     }
 }
 
@@ -87,7 +92,7 @@ pub fn load(pool: &crate::db::DbPool) {
 #[derive(Default, serde::Deserialize)]
 pub struct SetUiLanguageArgs {
     /// `en` or `ru`: the page's language as it resolved System.
-    pub language: String,
+    language: String,
 }
 
 /// The page tells its language at start and on every change: `{language}`.
@@ -109,7 +114,7 @@ pub async fn set_ui_language(
 }
 
 /// A notification as it should be shown in the chosen language.
-pub fn notification(notification: NativeNotification) -> NativeNotification {
+pub(crate) fn notification(notification: NativeNotification) -> NativeNotification {
     notification_in(language(), notification)
 }
 
@@ -118,7 +123,7 @@ pub fn text(english: &'static str) -> &'static str {
     text_in(language(), english)
 }
 
-pub fn text_in(language: Language, english: &'static str) -> &'static str {
+fn text_in(language: Language, english: &'static str) -> &'static str {
     if language == Language::English {
         return english;
     }
@@ -129,30 +134,42 @@ pub fn text_in(language: Language, english: &'static str) -> &'static str {
     }
 }
 
-fn word(english: &str) -> Option<&'static str> {
-    Some(match english {
-        "New message" => "Новое сообщение",
-        "New attachment" => "Новое вложение",
-        "New game activity" => "Новое в игре",
-        "New channel activity" => "Новое в канале",
-        "Game challenge" => "Вызов в игре",
-        "Game update" => "Ход в игре",
-        "Incoming call" => "Входящий звонок",
-        "Tap to open Ratspeak" => "Нажмите, чтобы открыть Ratspeak",
-        "Needs help. Open Ratspeak to see where." => {
+/// Upstream's own words for a notification's body, by kind (ratspeak-runtime
+/// lib.rs, channels.rs, voice.rs, sos.rs; ratspeak-core notification.rs for
+/// hidden previews). A message that says the same is left alone only where
+/// upstream never writes that word.
+fn body_word(kind: &NativeNotificationKind, english: &str) -> Option<&'static str> {
+    use NativeNotificationKind::{Call, Channel, Game, Message, Sos};
+    Some(match (kind, english) {
+        (Message | Channel | Sos, "New message") => "Новое сообщение",
+        (Message, "New attachment") => "Новое вложение",
+        (Channel, "New channel activity") => "Новое в канале",
+        (Game, "New game activity") => "Новое в игре",
+        (Call, "Tap to open Ratspeak") => "Нажмите, чтобы открыть Ratspeak",
+        (Sos, "Needs help. Open Ratspeak to see where.") => {
             "Нужна помощь. Откройте Ratspeak, чтобы увидеть, где."
         }
-        "Someone" => "Кто-то",
-        "Channel hub" => "Хаб канала",
-        "Chess" => "Шахматы",
-        "Four in a Row" => "Четыре в ряд",
-        "Tic-Tac-Toe" => "Крестики-нолики",
         _ => return None,
     })
 }
 
-fn named(english: &str) -> String {
-    word(english).map_or_else(|| english.to_string(), str::to_string)
+fn title_word(kind: &NativeNotificationKind, english: &str) -> Option<&'static str> {
+    use NativeNotificationKind::{Call, Game};
+    Some(match (kind, english) {
+        (Game, "Game challenge") => "Вызов в игре",
+        (Game, "Game update") => "Ход в игре",
+        (Call, "Incoming call") => "Входящий звонок",
+        _ => return None,
+    })
+}
+
+/// A channel message's sender: the nickname, or upstream's word without one.
+fn sender(english: &str) -> String {
+    match english {
+        "Someone" => "Кто-то".to_string(),
+        "Channel hub" => "Хаб канала".to_string(),
+        other => other.to_string(),
+    }
 }
 
 /// Where a channel message was: the room's name, or "channel" without one.
@@ -164,13 +181,19 @@ fn room(english: &str) -> String {
 }
 
 fn game(english: &str) -> String {
-    if english == "a game" {
-        return "игре".to_string();
-    }
-    format!("«{}»", named(english))
+    format!(
+        "«{}»",
+        match english {
+            "a game" => return "игре".to_string(),
+            "Chess" => "Шахматы",
+            "Four in a Row" => "Четыре в ряд",
+            "Tic-Tac-Toe" => "Крестики-нолики",
+            other => other,
+        }
+    )
 }
 
-pub fn notification_in(language: Language, mut n: NativeNotification) -> NativeNotification {
+fn notification_in(language: Language, mut n: NativeNotification) -> NativeNotification {
     if language == Language::English {
         return n;
     }
@@ -188,15 +211,17 @@ pub fn notification_in(language: Language, mut n: NativeNotification) -> NativeN
             .map(|name| format!("SOS от {name}")),
         NativeNotificationKind::Channel => title
             .split_once(" mentioned you in ")
-            .map(|(who, where_)| format!("{} упоминает вас в {}", named(who), room(where_)))
+            .map(|(who, where_)| format!("{} упоминает вас в {}", sender(who), room(where_)))
             .or_else(|| {
+                // The first " in ": a room's name may hold one too; a
+                // nickname (at most 48 characters) rarely does.
                 title
-                    .rsplit_once(" in ")
-                    .map(|(who, where_)| format!("{} в {}", named(who), room(where_)))
+                    .split_once(" in ")
+                    .map(|(who, where_)| format!("{} в {}", sender(who), room(where_)))
             }),
         NativeNotificationKind::Game => None,
     }
-    .or_else(|| word(&title).map(str::to_string))
+    .or_else(|| title_word(&n.kind, &title).map(str::to_string))
     .unwrap_or(title);
     // Previews are what people wrote; only the app's own words change.
     n.body = match n.kind {
@@ -215,7 +240,7 @@ pub fn notification_in(language: Language, mut n: NativeNotification) -> NativeN
             }),
         _ => None,
     }
-    .or_else(|| word(&body).map(str::to_string))
+    .or_else(|| body_word(&n.kind, &body).map(str::to_string))
     .unwrap_or(body);
     n
 }
@@ -336,6 +361,101 @@ mod tests {
             5,
         ));
         assert_eq!(n.body, "Eve: обновление в «Крестики-нолики»");
+    }
+
+    #[test]
+    fn what_people_wrote_stays_even_when_it_is_our_word() {
+        let n = ru(NativeNotification::message(
+            "Message from Alice",
+            "Chess",
+            "lxmf:00",
+            1,
+        ));
+        assert_eq!(n.body, "Chess");
+        let n = ru(NativeNotification::message(
+            "Message from Alice",
+            "New channel activity",
+            "lxmf:00",
+            1,
+        ));
+        assert_eq!(n.body, "New channel activity");
+        let n = ru(NativeNotification::channel(
+            "Alice in talk in english",
+            "Someone",
+            "c",
+            4,
+        ));
+        assert_eq!(n.title, "Alice в talk in english");
+        assert_eq!(n.body, "Someone");
+        let n = ru(NativeNotification::message("Chess", "hi", "lxmf:00", 1));
+        assert_eq!(n.title, "Chess");
+    }
+
+    /// The English this module matches is written in ratspeak-runtime and
+    /// ratspeak-core: when upstream rewords one, this fails instead of the
+    /// notification quietly staying English.
+    #[test]
+    fn upstream_still_writes_what_this_module_matches() {
+        let sources = [
+            (
+                "ratspeak-runtime/src/lib.rs",
+                include_str!("../../ratspeak-runtime/src/lib.rs"),
+                &[
+                    "format!(\"Message from {label}\")",
+                    "\"New attachment\".to_string()",
+                    "\"New message\".to_string()",
+                    "\"Game challenge\",",
+                    "format!(\"{label} challenged you to {game}\")",
+                    "(\"Game update\", format!(\"{label} made a move in {game}\"))",
+                    "format!(\"{label} sent a {game} update\")",
+                    ".unwrap_or_else(|| \"a game\".to_string())",
+                ][..],
+            ),
+            (
+                "ratspeak-runtime/src/channels.rs",
+                include_str!("../../ratspeak-runtime/src/channels.rs"),
+                &[
+                    "\"Channel hub\"\n",
+                    "\"Someone\"\n",
+                    "channel_notification_text(&room_name, \"channel\", 48)",
+                    "format!(\"{sender} mentioned you in {room_label}\")",
+                    "format!(\"{sender} in {room_label}\")",
+                    "\"New channel activity\"",
+                ][..],
+            ),
+            (
+                "ratspeak-runtime/src/voice.rs",
+                include_str!("../../ratspeak-runtime/src/voice.rs"),
+                &[
+                    "format!(\"Incoming call from {label}\")",
+                    "\"Tap to open Ratspeak\"",
+                ][..],
+            ),
+            (
+                "ratspeak-runtime/src/sos.rs",
+                include_str!("../../ratspeak-runtime/src/sos.rs"),
+                &[
+                    "format!(\"SOS from {label}\")",
+                    "\"Needs help. Open Ratspeak to see where.\"",
+                ][..],
+            ),
+            (
+                "ratspeak-core/src/notification.rs",
+                include_str!("../../ratspeak-core/src/notification.rs"),
+                &[
+                    "\"New game activity\"",
+                    "notification.body = \"New message\".into();",
+                ][..],
+            ),
+        ];
+        for (file, source, expected) in sources {
+            for snippet in expected {
+                assert!(
+                    source.contains(snippet),
+                    "{file} no longer has {snippet}: update fork_i18n.rs"
+                );
+            }
+        }
     }
 
     #[test]

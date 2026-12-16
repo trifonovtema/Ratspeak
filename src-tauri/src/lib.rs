@@ -1967,10 +1967,9 @@ fn install_desktop_tray(app: &tauri::AppHandle) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&show, &quit])?;
     {
         let (show, quit) = (show.clone(), quit.clone());
-        ratspeak_tauri::fork_i18n::on_change(move |language| {
-            use ratspeak_tauri::fork_i18n::text_in;
-            let _ = show.set_text(text_in(language, "Show Ratspeak"));
-            let _ = quit.set_text(text_in(language, "Quit Ratspeak"));
+        ratspeak_tauri::fork_i18n::on_change(move || {
+            let _ = show.set_text(text("Show Ratspeak"));
+            let _ = quit.set_text(text("Quit Ratspeak"));
         });
     }
 
