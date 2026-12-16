@@ -506,7 +506,7 @@
         if (navigator.vibrate) navigator.vibrate([400, 200, 400, 200, 400]);
         d.dialog.addEventListener('click', function(e) {
             var hash = alert.dest_hash;
-            if (e.target.closest('[data-sos-reply]')) { acknowledge(alert); openChat(hash, REPLY_TEXT); }
+            if (e.target.closest('[data-sos-reply]')) { acknowledge(alert); openChat(hash, window.RS.i18n ? window.RS.i18n.t(REPLY_TEXT) : REPLY_TEXT); }
             else if (e.target.closest('[data-sos-chat]')) { acknowledge(alert); openChat(hash, ''); }
             else if (e.target.closest('[data-sos-map]')) { acknowledge(alert); showOnMap(hash); }
             else if (e.target.closest('[data-sos-close]')) acknowledge(alert);

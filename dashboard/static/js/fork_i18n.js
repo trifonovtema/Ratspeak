@@ -653,7 +653,7 @@
             if (!ts) return '';
             var ms = _ms(ts), now = Date.now(), days = _days(ms, now), date = new Date(ms);
             if (days <= 0) return _times().clock(date);
-            if (days === 1) return 'вчера';
+            if (days === 1) return 'Вчера';
             if (days <= 7) return _times().row(date, (now - ms) / 1000, days, now);
             return _times().row(date, (now - ms) / 1000, 8, now);
         });
@@ -662,7 +662,9 @@
             var ms = _ms(ts), now = Date.now();
             return _times().sentence(new Date(ms), Math.max(0, (now - ms) / 1000), _days(ms, now), now);
         });
-        _wrap(window.RS, 'relativeTimeFrom', function(_, nowSec, thenSec) {
+        _wrap(window.RS, 'relativeTimeFrom', function(original, nowSec, thenSec) {
+            // Upstream shows nothing for a missing time (BLE connected_at).
+            if (!thenSec || !isFinite(nowSec - thenSec)) return original(nowSec, thenSec);
             return _times().ago(Math.max(0, Math.floor(nowSec - thenSec)));
         });
         // state.js and activity.js read this for their clocks.

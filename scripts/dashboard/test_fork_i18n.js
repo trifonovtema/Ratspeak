@@ -159,10 +159,12 @@ keys.forEach(function(key) {
     }
     assert(/^\d+ [а-я]+\.? \d{4}( г\.)?, 23:24$/.test(kit.full(old.getTime() / 1000)), kit.full(old.getTime() / 1000));
     assert.strictEqual(w.formatConvTime(at(0, 23, 39)), '23:39');
-    assert.strictEqual(w.formatConvTime(at(1, 12, 0)), 'вчера');
+    assert.strictEqual(w.formatConvTime(at(1, 12, 0)), 'Вчера', 'as in a chat row');
     assert.strictEqual(w.formatLastHeard(at(1, 9, 5)), 'вчера в 09:05');
     assert.strictEqual(w.formatLastHeard(0), 'en:heard', 'no time keeps upstream\'s words');
     assert.strictEqual(w.RS.relativeTimeFrom(1000, 1000 - 125), '2 мин назад');
+    assert.strictEqual(w.RS.relativeTimeFrom(1000, 0), 'en:ago', 'a missing time is upstream\'s blank');
+    assert.strictEqual(w.RS.relativeTimeFrom(1000, NaN), 'en:ago');
     assert.strictEqual(w._use12Hour, false, 'a 24-hour clock in Russian');
     assert.strictEqual(kit.sentence(Math.floor(Date.now() / 1000) - 120), '2 минуты назад');
     assert.strictEqual(kit.sentence(Math.floor(Date.now() / 1000) - 300), '5 минут назад');
