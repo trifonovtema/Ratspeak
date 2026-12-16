@@ -258,10 +258,11 @@
         else if (pct === h.pct) h.next = pct;
         else if (pct !== h.next) { h.next = pct; h.since = now; }
         else if (now - h.since >= 10000) h.pct = pct;
-        var charging = h.state === 'charging' || h.state === 'charged', low = !charging && h.pct <= 20;
-        // Bars: none at 20% or less, one to 69%, two from 70%. Colour: red, orange to 49%, green.
+        // This fork: low, and red, below 30%, so a node in the field is charged in time.
+        var charging = h.state === 'charging' || h.state === 'charged', low = !charging && h.pct < 30;
+        // Bars: none below 30%, one to 69%, two from 70%. Colour: red, orange to 49%, green.
         return { pct: h.pct, state: h.state, charging: charging, low: low,
-            glyph: charging ? 'battery-charging' : h.pct <= 20 ? 'battery' : h.pct < 70 ? 'battery-half' : 'battery-full',
+            glyph: charging ? 'battery-charging' : low ? 'battery' : h.pct < 70 ? 'battery-half' : 'battery-full',
             tone: low ? 'low' : charging ? 'charging' : h.pct < 50 ? 'mid' : 'high' };
     }
     function battWords(b) { return b.pct + '%' + (b.state === 'charging' ? ', charging' : b.state === 'charged' ? ', charged' : b.low ? ', low' : ''); }
