@@ -1,7 +1,7 @@
 # This fork of Ratspeak
 
 A fork of [ratspeak/Ratspeak](https://github.com/ratspeak/Ratspeak) that adds
-location sharing with a map, an emergency SOS, setup codes, and the pieces needed to run
+location sharing with a map, an emergency SOS, setup codes, Russian, and the pieces needed to run
 Ratspeak over LoRa through Heltec V4 boards. It builds as its own app,
 **Tema Ratspeak** (`dev.<your user>.ratspeak`), which installs beside the
 official Ratspeak and never touches its data.
@@ -143,6 +143,7 @@ ratspeak/
 | Speaker or earpiece | on a phone, a button during a Call, a Radio call and a playing voice message puts the sound on the loud speaker or the earpiece; a Call starts at the ear, a Radio call and a voice message out loud, or as last chosen for each; headphones and Bluetooth take the sound, and the button can still force the speaker; calls and voice messages play louder, levelled and limited ([Loudness](#loudness)); answering or starting a call opens its chat ([A call runs in its chat](#a-call-runs-in-its-chat)); see [Speaker or earpiece](#speaker-or-earpiece) | `crates/ratspeak-runtime/src/voice/route.rs`, `crates/ratspeak-runtime/src/platform_ios.rs`, `RatspeakAudioRoute.kt`, `dashboard/static/js/voice_route.js` |
 | Ringing on the iPhone | an incoming Call or Radio call rings like a phone call, with vibration, on the loud speaker and with the silent switch on, open or in the background while iOS keeps the app running (see Keeping running on the iPhone), until it is answered, declined or ends; in the background a notification "Incoming call from …" goes with it and goes away with the call; a message outside the open chat sounds and vibrates with the app open, and its notification has a sound; see [Ringing and alerts on the iPhone](#ringing-and-alerts-on-the-iphone) | `crates/ratspeak-runtime/src/alert_sound.rs`, `crates/ratspeak-runtime/src/platform_ios/alert.rs`, `crates/ratspeak-runtime/src/voice/ring.rs`, `dashboard/static/js/voice_ringtones.js` |
 | Keeping running on the iPhone | the app keeps running off the screen, so calls ring and messages alert with it closed: it loops silence while in the background, mixed with other apps' sound; Settings › Notifications › Keep running in the background, on by default; see [Keeping the iPhone app running in the background](#keeping-the-iphone-app-running-in-the-background) | `crates/ratspeak-runtime/src/keep_running.rs`, `crates/ratspeak-runtime/src/platform_ios/keep_running.rs`, `dashboard/static/js/keep_running.js` |
+| Russian | Settings › Appearance › Language: System, English or Русский; the page, notifications, the tray, Android's notification channels and background notification, and the iPhone's and Mac's permission prompts; upstream's English stays in the code and is translated as it is shown, so syncs bring no conflicts; see [Russian](#russian) | `dashboard/static/js/fork_i18n.js`, `fork/i18n/`, `crates/ratspeak-tauri/src/fork_i18n.rs`, `RatspeakLanguage.kt`, `ru.lproj/InfoPlist.strings` |
 | Fixes | Save to Photos on iOS (links Photos.framework); a debug build can run beside another profile (`RATSPEAK_ALLOW_SECOND_INSTANCE`); data saved as schema 55 by early fork builds opens again | `src-tauri/`, `crates/ratspeak-db/src/db.rs` |
 
 Shared-location tables are created on every start and carry no schema
@@ -217,6 +218,46 @@ also in `src-tauri/src/lib.rs` (`FORK_SUPPORT_EMAIL`) and
 - **Contacts**: support mail and channel reports go to
   `info@trifonovtema.ru`. Upstream's public hubs (`1/2/3.ratspeak.org`) stay
   in the server list.
+
+### Russian
+
+Upstream writes its words in English, inline, and has no translations. The
+fork leaves them as they are and translates as the app shows them:
+
+- **The page**: `dashboard/static/js/fork_i18n.js`, loaded first in
+  `index.html`, watches the page and swaps every English text and text
+  attribute (`title`, `aria-label`, `placeholder`, `alt`) it knows for its
+  Russian, from `fork_i18n_ru.js`, which `fork/i18n/i18n.py build` makes from
+  `fork/i18n/ru/*.json`. The key is the English as shown; text built from
+  parts matches a template (`Purged {0} unverified {1}.`, with Russian
+  plurals). Errors from Rust reach the page as toasts and are translated the
+  same way. What people wrote (messages, channel text, quotes, anything
+  `translate="no"`) is never translated. Unknown words stay English.
+  `fork/i18n/README.md` has the key format, the style and the glossary.
+- **The choice**: Settings › Appearance › Language: System (the device's
+  language: Russian if it comes first among Russian and English), English or
+  Русский, kept in the page's `localStorage` (`ratspeak.fork.language`), so
+  the first paint is already in the language. The page tells Rust
+  (`set_ui_language`, setting `fork_ui_language`) and Android
+  (`RatspeakAndroid.setUiLanguage`).
+- **Notifications and the tray**: `crates/ratspeak-tauri/src/fork_i18n.rs`
+  translates every notification in `TauriNotifier::notify`, on all
+  platforms, by its kind (`Message from …`, `Incoming call from …`, `SOS
+  from …`, channels, games), leaving names and previews as written, and the
+  Windows and Linux tray menu.
+- **Android**: `RatspeakLanguage.kt` renames the notification channels and
+  translates the background notification and share errors.
+- **iPhone and Mac**: the permission prompts come from
+  `src-tauri/gen/apple/ratspeak_iOS/ru.lproj/InfoPlist.strings` (in the
+  Xcode project; the Mac bundle copies it through `tauri.macos.conf.json`).
+  They follow the device's language, not the app's choice: iOS shows them in
+  Russian when Russian comes first in Settings › General › Language or in
+  Settings › Tema Ratspeak › Language.
+
+Not translated: the macOS app menu, Rust's internal errors (shown only in
+developer mode), and words the extractor cannot see until they are added to
+`fork/i18n/ru/runtime.json` (`RS.i18n.missing()` in the page's console
+lists what was shown in English).
 
 ## How it fits together
 
@@ -644,8 +685,8 @@ codec stays at 700C for the call.
 
 #### Settings › Voice
 
-A section of Settings (after Notifications), in English like the rest of
-the app (it has no translations). Each row shows its choice and, under its name, what that choice
+A section of Settings (after Notifications), written in English like the
+rest of the app ([Russian](#russian) translates it). Each row shows its choice and, under its name, what that choice
 is for; its menu has a line on each choice.
 
 | Setting | Choices | Default | In code and on the wire |
@@ -843,7 +884,7 @@ Open items:
 ## Checks
 
 ```bash
-make check-quick   # minutes: format, db and runtime unit tests, dashboard tests
+make check-quick   # minutes: format, translations, db and runtime unit tests, dashboard tests
 make check         # CI's api, test, lint and iOS clippy jobs
 ```
 
@@ -862,7 +903,13 @@ offering a change upstream.
 make sync-upstream                    # report new upstream commits
 bash fork/sync-upstream.sh --apply    # fast-forward main, rebase the work branch
 make deps && make check
+make i18n-check                       # strings upstream added or dropped
 ```
+
+Upstream's new strings show in English until they are translated:
+`make i18n-check` lists them by file and line (`new`) and the catalog's keys
+no longer in the app (`gone`); translate them in `fork/i18n/ru/`, then `make
+i18n` (`fork/i18n/README.md`, After an upstream sync).
 
 `--apply` stops at the first conflict. It compares the work branch with
 `upstream/main`, so after `git rebase --abort` it can simply run again.
