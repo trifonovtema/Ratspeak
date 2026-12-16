@@ -1,0 +1,10 @@
+/* This fork: room for longer words (Russian, fork_i18n.js). A row of buttons gives way to the name beside it: it wraps below instead of crushing it. */
+
+/* A person's header: Message, Call and Radio call move under the name when the name would get narrower than this. */
+.person-head > .person-wrap { flex-wrap: wrap; }
+.person-head .person-id { flex: 1 1 240px; }
+.person-head .person-actions { flex-wrap: wrap; max-width: 100%; }
+
+/* The Map pane: its title keeps its width; Share location wraps below it. */
+.map-pane .ui-pane-head { flex-wrap: wrap; row-gap: 6px; }
+.map-pane .map-sheet-titles { flex: 0 0 auto; max-width: 100%; }

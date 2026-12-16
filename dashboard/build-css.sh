@@ -27,6 +27,7 @@ MODULES=(
     11-setup-code.css
     11-sos.css
     11-voice-radio.css
+    11-i18n.css
     12-animations.css
     13-responsive.css
 )
