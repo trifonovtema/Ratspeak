@@ -768,6 +768,10 @@ pub struct AppState {
     /// Transport foreground transitions may await lifecycle housekeeping, but
     /// native notification decisions must follow the platform edge at once.
     notification_foreground: AtomicBool,
+    /// This fork: the SOS alerts posted while the app was away, withdrawn
+    /// when it comes back: on the iPhone an alert's siren plays on until its
+    /// notification goes, even with the app open (sos.js has the alarm then).
+    posted_sos_alerts: std::sync::Mutex<Vec<i32>>,
     /// Monotonic ticket used to discard a stale asynchronous foreground
     /// transition after a newer background/foreground edge has arrived.
     foreground_transition_generation: AtomicU64,
@@ -1185,6 +1189,7 @@ impl AppState {
             session_shutdown: RwLock::new(ShutdownSignal::new()),
             is_foreground: Arc::new(AtomicBool::new(true)),
             notification_foreground: AtomicBool::new(true),
+            posted_sos_alerts: std::sync::Mutex::new(Vec::new()),
             foreground_transition_generation: AtomicU64::new(0),
             announce_persistence_scheduled: AtomicBool::new(false),
             announce_router_persistence_pending: AtomicBool::new(false),
@@ -1383,6 +1388,17 @@ impl AppState {
     pub fn set_notification_foreground(&self, foreground: bool) {
         self.notification_foreground
             .store(foreground, Ordering::Release);
+        // This fork: an SOS alert's siren stops once the app is on screen.
+        if foreground {
+            let posted = self
+                .posted_sos_alerts
+                .lock()
+                .map(|mut posted| std::mem::take(&mut *posted))
+                .unwrap_or_default();
+            for notification_id in posted {
+                self.notifier.withdraw(notification_id);
+            }
+        }
     }
 
     pub fn should_surface_native_notification(&self) -> bool {
@@ -3206,6 +3222,14 @@ impl AppState {
         // asynchronous work after their initial lifecycle check, so recheck
         // here to prevent a foreground transition from racing an OS alert.
         if self.should_surface_native_notification() {
+            // This fork: an SOS alert is withdrawn when the app comes back.
+            if notification.kind == ratspeak_core::NativeNotificationKind::Sos
+                && let Some(id) = notification.notification_id
+                && let Ok(mut posted) = self.posted_sos_alerts.lock()
+                && !posted.contains(&id)
+            {
+                posted.push(id);
+            }
             self.notifier
                 .notify(ratspeak_core::notification::with_preview(
                     notification,

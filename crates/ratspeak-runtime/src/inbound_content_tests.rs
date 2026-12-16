@@ -2,13 +2,20 @@
 // receive pipeline, not a second implementation or a public test-only API.
 use std::time::{SystemTime, UNIX_EPOCH};
 #[derive(Default)]
-struct ContentNotifier(std::sync::Mutex<Vec<ratspeak_core::NativeNotification>>);
+struct ContentNotifier(
+    std::sync::Mutex<Vec<ratspeak_core::NativeNotification>>,
+    // This fork: the alerts withdrawn one by one.
+    std::sync::Mutex<Vec<i32>>,
+);
 
 impl ratspeak_core::NativeNotifier for ContentNotifier {
     fn notify(&self, notification: ratspeak_core::NativeNotification) {
         self.0.lock().unwrap().push(notification);
     }
     fn withdraw_all(&self) {}
+    fn withdraw(&self, notification_id: i32) {
+        self.1.lock().unwrap().push(notification_id);
+    }
 }
 
 fn content_pipeline_state() -> (Arc<AppState>, Arc<RecordingEmitter>, Arc<ContentNotifier>) {
@@ -1074,6 +1081,12 @@ async fn a_verified_sos_raises_one_alarm_until_it_is_cancelled() {
             Some(&ratspeak_core::NativeNotificationKind::Sos),
             "an SOS alarms as an SOS, not a message"
         );
+        // Its siren stops once the app is on screen: the alert goes, once.
+        let sos_id = sos_alert.and_then(|n| n.notification_id).unwrap();
+        state.set_notification_foreground(true);
+        state.set_notification_foreground(true);
+        assert_eq!(*notifier.1.lock().unwrap(), vec![sos_id]);
+        state.set_notification_foreground(false);
         assert_eq!(message_rows(&state), i64::from(!first.is_empty()));
 
         // The five-minute update is news, not a second alarm.
