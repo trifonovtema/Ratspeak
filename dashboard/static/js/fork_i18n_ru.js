@@ -4510,3 +4510,4 @@ window.RS_FORK_I18N.ru = {
 "“Message from Alice”, without the text.": "«Сообщение от Алисы», без текста.",
 "••• (password, shown above)": "••• (пароль, показан выше)"
 };
+if (window.RS && window.RS.i18n) window.RS.i18n._catalogLoaded("ru");

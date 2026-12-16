@@ -35,10 +35,13 @@ function load(options) {
     return { i18n: window.RS.i18n, stored: stored, window: window };
 }
 
-// The page loads the catalog, then the engine, before anything else draws.
+// The page loads the engine in <head>, before anything else draws; the engine
+// loads the Russian catalog only for Russian, and the catalog calls it back.
 var head = index.slice(0, index.indexOf('</head>'));
-assert(head.indexOf('/static/js/fork_i18n_ru.js') !== -1, 'the catalog loads in <head>');
-assert(head.indexOf('/static/js/fork_i18n_ru.js') < head.indexOf('/static/js/fork_i18n.js'), 'the catalog loads before the engine');
+assert(head.indexOf('/static/js/fork_i18n.js') !== -1, 'the engine loads in <head>');
+assert(!/<script[^>]*fork_i18n_ru\.js/.test(index), 'English never loads the Russian catalog');
+assert(/_catalogLoaded\("ru"\);\s*$/.test(catalog), 'the catalog tells the engine it has run');
+assert(engine.indexOf("document.write('<script src=") !== -1, 'while parsing, the catalog runs before the first paint');
 
 // The language: the stored choice, else the system's; English without a catalog.
 assert.strictEqual(load({ languages: ['ru-RU', 'en'] }).i18n.preference(), 'system');

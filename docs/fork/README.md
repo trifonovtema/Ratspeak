@@ -228,7 +228,9 @@ fork leaves them as they are and translates as the app shows them:
   `index.html`, watches the page and swaps every English text and text
   attribute (`title`, `aria-label`, `placeholder`, `alt`) it knows for its
   Russian, from `fork_i18n_ru.js`, which `fork/i18n/i18n.py build` makes from
-  `fork/i18n/ru/*.json`. The key is the English as shown; text built from
+  `fork/i18n/ru/*.json`. The engine loads that catalog itself, only for
+  Russian, before the first paint; in English it neither loads the catalog
+  nor watches the page. The key is the English as shown; text built from
   parts matches a template (`Purged {0} unverified {1}.`, with Russian
   plurals); text the app joins from separate sentences or `·` parts is
   translated part by part, and only when every part is known. Errors from

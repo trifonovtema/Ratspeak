@@ -26,8 +26,12 @@
     window.RS = window.RS || {};
 
     var STORE_KEY = 'ratspeak.fork.language';
-    var CATALOGS = window.RS_FORK_I18N || {};
+    var CATALOGS = window.RS_FORK_I18N = window.RS_FORK_I18N || {};
     var LANGUAGES = ['en', 'ru'];
+    // Each catalog is its own file next to this one (fork_i18n_ru.js), loaded
+    // only for that language: English never parses it.
+    var SELF = typeof document !== 'undefined' && document.currentScript ? document.currentScript.src : '';
+    var _loading = {};
     var ATTRS = ['placeholder', 'title', 'aria-label', 'alt', 'data-tooltip', 'aria-roledescription', 'aria-valuetext'];
     // What people wrote: message bodies, channel messages, quoted previews,
     // and anything marked translate="no" or editable. .msg-meta (time and
@@ -82,14 +86,45 @@
         for (var i = 0; i < list.length; i++) {
             var code = String(list[i] || '').toLowerCase().slice(0, 2);
             if (code === 'en') return 'en';
-            if (LANGUAGES.indexOf(code) !== -1 && CATALOGS[code]) return code;
+            if (_available(code)) return code;
         }
         return 'en';
     }
 
     function _resolve(pref) {
         if (pref === 'system') return systemLanguage();
-        return pref === 'en' || CATALOGS[pref] ? pref : 'en';
+        return pref === 'en' || _available(pref) ? pref : 'en';
+    }
+
+    function _available(lang) {
+        return lang !== 'en' && LANGUAGES.indexOf(lang) !== -1 && (!!CATALOGS[lang] || !!SELF);
+    }
+
+    function _catalogSrc(lang) {
+        return SELF.replace(/fork_i18n\.js(?=[?#]|$)/, 'fork_i18n_' + lang + '.js');
+    }
+
+    // While the page is still parsing, document.write runs the catalog right
+    // after this script, so the first paint is already translated. Later
+    // (switching in Settings) it loads in the background.
+    function _loadCatalog(lang) {
+        if (CATALOGS[lang] || _loading[lang] || !SELF) return;
+        _loading[lang] = true;
+        var src = _catalogSrc(lang);
+        if (document.readyState === 'loading') {
+            document.write('<script src="' + src + '"><\/script>');
+            return;
+        }
+        var script = document.createElement('script');
+        script.src = src;
+        script.onerror = function() { _loading[lang] = false; };
+        document.head.appendChild(script);
+    }
+
+    // The catalog file calls this when it has run.
+    function _catalogLoaded(lang) {
+        _loading[lang] = false;
+        if (_resolve(preference()) === lang && _lang !== lang) _apply(lang);
     }
 
     // ---- catalog ---------------------------------------------------------
@@ -538,6 +573,12 @@
 
     function _apply(lang) {
         var page = typeof document !== 'undefined' && document.documentElement;
+        if (lang !== 'en' && !CATALOGS[lang]) {
+            if (page) _loadCatalog(lang);
+            _syncControl();
+            return;
+        }
+        if (lang !== 'en' && page) _start();
         _run(function() {
             if (page) _restoreAll(page);
             _lang = lang;
@@ -550,6 +591,11 @@
             page.setAttribute('lang', lang);
             if (_catalog) _walk(page, false);
         });
+        // English: nothing to watch.
+        if (lang === 'en' && _observer) {
+            _observer.disconnect();
+            _observer = null;
+        }
         _installTimes();
         _tellNative(lang);
         _syncControl();
@@ -831,6 +877,7 @@
         t: t,
         missing: missing,
         mount: mount,
+        _catalogLoaded: _catalogLoaded,
         _compile: _compile,
         _lookup: _lookup,
         _previewText: _previewText,
@@ -838,7 +885,6 @@
     };
 
     if (typeof document !== 'undefined' && document.documentElement) {
-        _start();
         var first = _resolve(preference());
         if (first !== 'en') _apply(first);
         else _tellNative('en');
