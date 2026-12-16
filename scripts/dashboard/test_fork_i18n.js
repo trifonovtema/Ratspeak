@@ -87,6 +87,19 @@ assert.strictEqual(t._lookup('Ignored'), null, 'an empty value is no translation
 assert.strictEqual(t.translate('Ignored'), null);
 assert.strictEqual(t._lookup('Unknown words'), null);
 
+// Joined pieces: each sentence or "·" part on its own; unknown parts stay.
+(function() {
+    var page = load();
+    page.i18n.setPreference('ru');
+    page.i18n._compile({ 'Opus for the Internet.': 'Opus для интернета.', 'Now: {0}': 'Сейчас: {0:t}', 'Online': 'В сети' }, 'ru');
+    assert.strictEqual(page.i18n.translate('Opus for the Internet. Now: Opus.'), 'Opus для интернета. Сейчас: Opus.');
+    assert.strictEqual(page.i18n.translate('Online · 3 hops away'), 'В сети · 3 hops away');
+    assert.strictEqual(page.i18n.translate('Nothing known. At all.'), null);
+    assert.strictEqual(page.i18n.translate('Принимать от: Online'), 'Принимать от: В сети');
+    assert.strictEqual(page.i18n.translate('Opus for the Internet. Now: Online.'), 'Opus для интернета. Сейчас: Online.');
+    assert(page.i18n.missing().some(function(m) { return m.text === '3 hops away'; }), 'an unknown part is noted');
+})();
+
 // The Russian catalog: values keep the placeholders and slots they use.
 var context = vm.createContext({ window: {} });
 context.window.window = context.window;
@@ -107,6 +120,59 @@ keys.forEach(function(key) {
     var slots = (key.match(/<\d>/g) || []).sort().join();
     assert.strictEqual((value.match(/<\d>/g) || []).sort().join(), slots, key + ': element slots differ');
 });
+
+// Dates and times: Russian and 24-hour in Russian; upstream's English otherwise.
+(function() {
+    var page = load({ stored: { 'ratspeak.fork.language': 'en' } });
+    var w = page.window;
+    var english = function(name) { return function() { return 'en:' + name; }; };
+    w.RS.kit = { time: { clock: english('clock'), row: english('row'), sentence: english('sentence'), date: english('date'), full: english('full') } };
+    w.formatConvTime = english('conv');
+    w.formatLastHeard = english('heard');
+    w.RS.relativeTimeFrom = english('ago');
+    w._use12Hour = true;
+    var kit = w.RS.kit.time;
+    page.i18n.setPreference('ru');
+    var now = new Date();
+    var at = function(daysBack, h, m) {
+        var d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - daysBack, h, m);
+        return Math.floor(d.getTime() / 1000);
+    };
+    assert.strictEqual(kit.clock(at(0, 23, 39)), '23:39');
+    assert.strictEqual(kit.clock(at(0, 1, 34)), '01:34');
+    assert.strictEqual(kit.row(Math.floor(Date.now() / 1000) - 10), 'сейчас');
+    assert.strictEqual(kit.row(Math.floor(Date.now() / 1000) - 300), '5 мин');
+    assert.strictEqual(kit.row(at(1, 12, 0)), 'Вчера');
+    var thursday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+    while (thursday.getDay() !== 4) thursday.setDate(thursday.getDate() - 1);
+    var back = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - thursday) / 86400000);
+    if (back > 1 && back < 7) {
+        assert.strictEqual(kit.row(at(back, 12, 49)), 'чт');
+        assert.strictEqual(kit.sentence(at(back, 12, 49)), 'в четверг в 12:49');
+        assert.strictEqual(kit.date(at(back, 12, 49)), 'Четверг');
+    }
+    var old = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 20, 23, 24);
+    var short = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'short' }).format(old);
+    if (old.getFullYear() === now.getFullYear()) {
+        assert.strictEqual(kit.sentence(old.getTime() / 1000), short + ' в 23:24');
+        assert.strictEqual(kit.date(old.getTime() / 1000), short);
+    }
+    assert(/^\d+ [а-я]+\.? \d{4}( г\.)?, 23:24$/.test(kit.full(old.getTime() / 1000)), kit.full(old.getTime() / 1000));
+    assert.strictEqual(w.formatConvTime(at(0, 23, 39)), '23:39');
+    assert.strictEqual(w.formatConvTime(at(1, 12, 0)), 'вчера');
+    assert.strictEqual(w.formatLastHeard(at(1, 9, 5)), 'вчера в 09:05');
+    assert.strictEqual(w.formatLastHeard(0), 'en:heard', 'no time keeps upstream\'s words');
+    assert.strictEqual(w.RS.relativeTimeFrom(1000, 1000 - 125), '2 мин назад');
+    assert.strictEqual(w._use12Hour, false, 'a 24-hour clock in Russian');
+    assert.strictEqual(kit.sentence(Math.floor(Date.now() / 1000) - 120), '2 минуты назад');
+    assert.strictEqual(kit.sentence(Math.floor(Date.now() / 1000) - 300), '5 минут назад');
+    page.i18n.setPreference('en');
+    assert.strictEqual(kit.row(1), 'en:row');
+    assert.strictEqual(kit.sentence(1), 'en:sentence');
+    assert.strictEqual(w.formatConvTime(1), 'en:conv');
+    assert.strictEqual(w.RS.relativeTimeFrom(1, 0), 'en:ago');
+    assert.strictEqual(w._use12Hour, true, 'English keeps the system clock');
+})();
 
 // The Language row: the endonyms are never translated.
 assert(/translate="no">English</.test(engine) && /translate="no">Русский</.test(engine));

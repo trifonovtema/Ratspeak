@@ -32,7 +32,8 @@
     // What people wrote: message bodies, channel messages, quoted previews,
     // and anything marked translate="no" or editable. .msg-meta (time and
     // delivery mark) sits inside .msg-text and is ours again.
-    var SKIP = '[translate="no"],[contenteditable=""],[contenteditable="true"],.msg-text,.ch-msg-text,.msg-subject,.msg-quote>b,.msg-quote>span,.md';
+    // People's words and names (upstream puts names in <bdi dir="auto">).
+    var SKIP = '[translate="no"],[contenteditable=""],[contenteditable="true"],bdi,.msg-text,.ch-msg-text,.msg-subject,.msg-quote>b,.msg-quote>span,.md';
     var ALLOW = '.msg-meta';
     var SKIP_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, TEMPLATE: 1, TEXTAREA: 1, TITLE: 1, INPUT: 1, SELECT: 0 };
     // Fields: what is typed stays as it is, their placeholder and title are translated.
@@ -158,7 +159,10 @@
                     inner = _lookup(core.charAt(0).toUpperCase() + core.slice(1));
                     if (inner != null) inner = inner.charAt(0).toLowerCase() + inner.slice(1);
                 }
-                return inner == null ? capture : inner;
+                if (inner == null) inner = _pieces(core);
+                if (inner == null) return capture;
+                // Keep the spaces around it: "{0}A normal call…" joins sentences.
+                return /^\s*/.exec(capture)[0] + inner + /\s*$/.exec(capture)[0];
             }
             return capture;
         });
@@ -184,6 +188,41 @@
         return out;
     }
 
+    // Text upstream joins from separate pieces ("<hint>. Now: Opus.", "a · b"):
+    // when the whole is unknown, its sentences or "·" parts are translated one
+    // by one. Unknown parts stay English and are noted.
+    function _split(core) {
+        var parts = core.split(' · ');
+        if (parts.length > 1) return { parts: parts, glue: ' · ' };
+        parts = core.split(/([.!?…])\s+(?=[A-Z“"«(])/);
+        if (parts.length < 3) {
+            // "Accept from: Anyone": a short label, then its value.
+            var label = /^([^.!?:]{1,40}): (.+)$/.exec(core);
+            return label ? { parts: [label[1], label[2]], glue: ': ' } : null;
+        }
+        var sentences = [];
+        for (var i = 0; i < parts.length; i += 2) sentences.push(parts[i] + (parts[i + 1] || ''));
+        return { parts: sentences, glue: ' ' };
+    }
+
+    function _pieces(core) {
+        var split = _split(core);
+        if (!split) return null;
+        var any = false, unknown = [];
+        var out = split.parts.map(function(part) {
+            var piece = _norm(part);
+            if (!/[A-Za-z]/.test(piece) || _quiet.has(piece)) return part;
+            var value = _lookup(piece);
+            if (value == null) value = _pieces(piece);
+            if (value == null || value === piece) { unknown.push(piece); return part; }
+            any = true;
+            return value;
+        });
+        if (!any) return null;
+        unknown.forEach(function(piece) { _note(piece, 'part'); });
+        return out.join(split.glue);
+    }
+
     function _worthNoting(core) {
         return /[A-Za-z]{2,}/.test(core) && !/^[0-9a-f]{8,}$/i.test(core) && core.length < 400;
     }
@@ -203,6 +242,7 @@
         var core = _norm(raw);
         if (!core || !/[A-Za-z]/.test(core)) return null;
         var out = _lookup(core);
+        if (out == null || out === core) out = _pieces(core);
         // A loose template ("{0}: {1}") that changed nothing is no translation.
         if (out == null || out === core) return null;
         var lead = /^\s*/.exec(raw)[0];
@@ -476,9 +516,184 @@
             page.setAttribute('lang', lang);
             if (_catalog) _walk(page, false);
         });
+        _installTimes();
         _tellNative(lang);
         _syncControl();
     }
+
+    // ---- dates and times -------------------------------------------------
+    // Upstream builds its times in English (ui_kit.js RS.kit.time, state.js
+    // formatConvTime, formatLastHeard, RS.relativeTimeFrom, Date's
+    // toLocale*String with the system's locale). For Russian they are
+    // swapped for Russian, 24-hour versions; for English the originals run.
+
+    var TIMES = {
+        ru: (function() {
+            var WEEKDAY_AT = ['в воскресенье', 'в понедельник', 'во вторник', 'в среду', 'в четверг', 'в пятницу', 'в субботу'];
+            var fmt = {};
+            function intl(name, options) {
+                if (!fmt[name]) {
+                    try { fmt[name] = new Intl.DateTimeFormat('ru-RU', options); }
+                    catch (_) { fmt[name] = { format: function(d) { return d.toISOString().slice(0, 16).replace('T', ' '); } }; }
+                }
+                return fmt[name];
+            }
+            function plural(n, one, few, many) {
+                var a = Math.abs(n) % 100, b = a % 10;
+                if (a > 10 && a < 20) return many;
+                if (b === 1) return one;
+                if (b >= 2 && b <= 4) return few;
+                return many;
+            }
+            function clock(date) {
+                return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+            }
+            function monthDay(date, now) {
+                return date.getFullYear() === new Date(now).getFullYear()
+                    ? intl('dm', { day: 'numeric', month: 'short' }).format(date)
+                    : intl('dmy', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
+            }
+            function weekday(date, style) {
+                return intl('w' + style, { weekday: style }).format(date);
+            }
+            return {
+                clock: clock,
+                row: function(date, seconds, days, now) {
+                    if (seconds < 60) return 'сейчас';
+                    if (seconds < 3600) return Math.floor(seconds / 60) + ' мин';
+                    if (days <= 0) return Math.floor(seconds / 3600) + ' ч';
+                    if (days === 1) return 'Вчера';
+                    if (days < 7) return weekday(date, 'short');
+                    return monthDay(date, now);
+                },
+                sentence: function(date, seconds, days, now) {
+                    if (seconds < 60) return 'только что';
+                    if (seconds < 3600) {
+                        var m = Math.floor(seconds / 60);
+                        return m + ' ' + plural(m, 'минуту', 'минуты', 'минут') + ' назад';
+                    }
+                    if (days <= 0) return 'сегодня в ' + clock(date);
+                    if (days === 1) return 'вчера в ' + clock(date);
+                    if (days < 7) return WEEKDAY_AT[date.getDay()] + ' в ' + clock(date);
+                    return monthDay(date, now) + ' в ' + clock(date);
+                },
+                date: function(date, days, now) {
+                    if (days <= 0) return 'Сегодня';
+                    if (days === 1) return 'Вчера';
+                    if (days < 7) { var w = weekday(date, 'long'); return w.charAt(0).toUpperCase() + w.slice(1); }
+                    return monthDay(date, now);
+                },
+                full: function(date) {
+                    return intl('dmy', { day: 'numeric', month: 'short', year: 'numeric' }).format(date) + ', ' + clock(date);
+                },
+                ago: function(diff) {
+                    if (diff < 5) return 'только что';
+                    if (diff < 60) return diff + ' с назад';
+                    if (diff < 3600) return Math.floor(diff / 60) + ' мин назад';
+                    if (diff < 86400) return Math.floor(diff / 3600) + ' ч назад';
+                    return Math.floor(diff / 86400) + ' дн. назад';
+                },
+                locale: 'ru-RU'
+            };
+        })()
+    };
+
+    function _times() { return TIMES[_lang] || null; }
+
+    function _ms(ts) {
+        var value = Number(ts);
+        if (!isFinite(value) || value <= 0) return 0;
+        return value < 1e11 ? value * 1000 : value;
+    }
+
+    function _days(ms, now) {
+        var a = new Date(ms), b = new Date(now);
+        return Math.round((new Date(b.getFullYear(), b.getMonth(), b.getDate()) -
+            new Date(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+    }
+
+    // fn(original, args...) runs for a translated language; English calls the original.
+    function _wrap(owner, name, fn) {
+        if (!owner || typeof owner[name] !== 'function' || owner[name]._forkI18n) return;
+        var original = owner[name];
+        var wrapped = function() {
+            if (!_times()) return original.apply(this, arguments);
+            var args = [original].concat(Array.prototype.slice.call(arguments));
+            return fn.apply(this, args);
+        };
+        wrapped._forkI18n = true;
+        owner[name] = wrapped;
+    }
+
+    function _installTimes() {
+        var kit = window.RS && window.RS.kit && window.RS.kit.time;
+        if (kit) {
+            _wrap(kit, 'clock', function(_, ts) { var ms = _ms(ts); return ms ? _times().clock(new Date(ms)) : ''; });
+            _wrap(kit, 'row', function(_, ts) {
+                var ms = _ms(ts);
+                if (!ms) return '';
+                var now = Date.now();
+                return _times().row(new Date(ms), Math.max(0, (now - ms) / 1000), _days(ms, now), now);
+            });
+            _wrap(kit, 'sentence', function(_, ts) {
+                var ms = _ms(ts);
+                if (!ms) return '';
+                var now = Date.now();
+                return _times().sentence(new Date(ms), Math.max(0, (now - ms) / 1000), _days(ms, now), now);
+            });
+            _wrap(kit, 'date', function(_, ts) {
+                var ms = _ms(ts);
+                if (!ms) return '';
+                var now = Date.now();
+                return _times().date(new Date(ms), _days(ms, now), now);
+            });
+            _wrap(kit, 'full', function(_, ts) { var ms = _ms(ts); return ms ? _times().full(new Date(ms)) : ''; });
+        }
+        _wrap(window, 'formatConvTime', function(_, ts) {
+            if (!ts) return '';
+            var ms = _ms(ts), now = Date.now(), days = _days(ms, now), date = new Date(ms);
+            if (days <= 0) return _times().clock(date);
+            if (days === 1) return 'вчера';
+            if (days <= 7) return _times().row(date, (now - ms) / 1000, days, now);
+            return _times().row(date, (now - ms) / 1000, 8, now);
+        });
+        _wrap(window, 'formatLastHeard', function(original, ts) {
+            if (!ts) return original(ts);
+            var ms = _ms(ts), now = Date.now();
+            return _times().sentence(new Date(ms), Math.max(0, (now - ms) / 1000), _days(ms, now), now);
+        });
+        _wrap(window.RS, 'relativeTimeFrom', function(_, nowSec, thenSec) {
+            return _times().ago(Math.max(0, Math.floor(nowSec - thenSec)));
+        });
+        // state.js and activity.js read this for their clocks.
+        if (typeof window._use12Hour === 'boolean') {
+            if (!('_forkSystem12Hour' in _clockState)) _clockState._forkSystem12Hour = window._use12Hour;
+            window._use12Hour = _times() ? false : _clockState._forkSystem12Hour;
+        }
+    }
+
+    var _clockState = {};
+
+    // Date#toLocale*String without a locale (or with upstream's en-US) speaks
+    // the app's language, with a 24-hour clock.
+    (function() {
+        if (typeof Date === 'undefined' || Date.prototype.toLocaleString._forkI18n) return;
+        ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'].forEach(function(name) {
+            var original = Date.prototype[name];
+            var wrapped = function(locales, options) {
+                var times = _times();
+                var plain = locales == null || (Array.isArray(locales) && !locales.length) ||
+                    locales === 'en-US' || locales === 'en';
+                if (!times || !plain) return original.call(this, locales, options);
+                var opts = {};
+                for (var key in options || {}) opts[key] = options[key];
+                if (name !== 'toLocaleDateString' || opts.hour) { delete opts.hour12; opts.hourCycle = 'h23'; }
+                return original.call(this, times.locale, opts);
+            };
+            wrapped._forkI18n = true;
+            Date.prototype[name] = wrapped;
+        });
+    })();
 
     // ---- the native side -------------------------------------------------
 
@@ -591,6 +806,9 @@
         else _tellNative('en');
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);
         else mount();
+        // ui_kit.js and state.js load after this file.
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', _installTimes);
+        else _installTimes();
         if (window.addEventListener) {
             window.addEventListener('languagechange', function() {
                 if (preference() === 'system') setPreference('system');

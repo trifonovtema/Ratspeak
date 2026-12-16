@@ -230,9 +230,15 @@ fork leaves them as they are and translates as the app shows them:
   Russian, from `fork_i18n_ru.js`, which `fork/i18n/i18n.py build` makes from
   `fork/i18n/ru/*.json`. The key is the English as shown; text built from
   parts matches a template (`Purged {0} unverified {1}.`, with Russian
-  plurals). Errors from Rust reach the page as toasts and are translated the
-  same way. What people wrote (messages, channel text, quotes, anything
-  `translate="no"`) is never translated. Unknown words stay English.
+  plurals); text the app joins from separate sentences or `·` parts is
+  translated part by part. Errors from Rust reach the page as toasts and are
+  translated the same way. What people wrote (messages, channel text, quotes,
+  names in `<bdi>`, anything `translate="no"`) is never translated. Unknown
+  words stay English. Dates and times follow the language too: in Russian
+  `RS.kit.time`, `formatConvTime`, `formatLastHeard`, `RS.relativeTimeFrom`
+  and `Date`'s `toLocale*String` give Russian dates and a 24-hour clock
+  (`в четверг в 12:49`, `8 дек.`, `23:39`); English keeps upstream's. Room for
+  the longer words: `dashboard/static/css/11-i18n.css`.
   `fork/i18n/README.md` has the key format, the style and the glossary.
 - **The choice**: Settings › Appearance › Language: System (the device's
   language: Russian if it comes first among Russian and English), English or
