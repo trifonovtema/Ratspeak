@@ -322,11 +322,19 @@ pub(crate) fn persisted_transport_mode(state: &AppState) -> String {
     db::get_setting(&state.db, "transport_mode")
         .and_then(|mode| normalize_transport_mode(&mode).map(str::to_string))
         .unwrap_or_else(|| {
-            // This fork: Automatic when nothing is saved, as at startup.
             if config_transport_enabled(state) {
                 "on".to_string()
-            } else {
+            } else if state.config.uses_app_private_rns_config_dir() {
+                // This fork: Automatic when nothing is saved, as at startup,
+                // and saved, so the enable_transport Automatic writes is not
+                // later read back as On. A config the app does not own keeps
+                // upstream's Off.
+                if let Err(error) = db::try_set_setting(&state.db, "transport_mode", "auto") {
+                    tracing::warn!(%error, "failed to save the default relay mode");
+                }
                 "auto".to_string()
+            } else {
+                "off".to_string()
             }
         })
 }

@@ -3400,7 +3400,7 @@ fn cfg_rnode_mode(entry: &Value) -> String {
     let Some(raw) = raw else {
         // Do not reinterpret legacy or hand-written configs. Reticulum itself
         // uses Full when the mode is absent, independently of Ratspeak's
-        // Roaming default for newly added RNodes.
+        // default for newly added RNodes (this fork: Gateway).
         return crate::rns_config::RETICULUM_DEFAULT_INTERFACE_MODE.to_string();
     };
     // Unrecognized hand-edited modes pass through verbatim; runtime spawn maps

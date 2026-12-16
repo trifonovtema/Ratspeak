@@ -1613,15 +1613,18 @@ pub fn migrate_roaming_rnodes_to_gateway(config_dir: &Path) -> bool {
     write_config_if_unchanged(config_dir, Some(&content), &updated).is_ok()
 }
 
-/// Radios whose mode is Roaming.
-pub fn roaming_rnode_count(content: &str) -> usize {
-    interface_block_ranges(content)
-        .into_iter()
-        .filter(|(_, range)| {
-            let block = &content[range.start..range.end];
-            block_is_rnode(block) && block.lines().skip(1).any(line_is_roaming_mode)
-        })
-        .count()
+/// Radios whose mode is Roaming; None when the config does not parse.
+pub fn roaming_rnode_count(content: &str) -> Option<usize> {
+    rns_runtime::config::ifac::section_spans(content).ok()?;
+    Some(
+        interface_block_ranges(content)
+            .into_iter()
+            .filter(|(_, range)| {
+                let block = &content[range.start..range.end];
+                block_is_rnode(block) && block.lines().skip(1).any(line_is_roaming_mode)
+            })
+            .count(),
+    )
 }
 
 fn block_is_rnode(block: &str) -> bool {
@@ -4597,12 +4600,12 @@ mod tests {
         let dir = temp_config_dir();
         let base = "[reticulum]\n  enable_transport = False\n\n[interfaces]\n  [[Radio A]]\n    type = RNodeInterface\n    enabled = true\n    port = ble://AA\n    mode = roaming  # chosen at setup\n\n  [[Radio B]]\n    type = RNodeInterface\n    interface_mode = Roaming\n    port = /dev/ttyUSB0\n\n  [[Radio C]]\n    type = RNodeInterface\n    mode = full\n    port = /dev/ttyUSB1\n\n  [[Server]]\n    type = TCPClientInterface\n    target_host = example.org\n    target_port = 4242\n    mode = roaming\n";
         std::fs::write(dir.join("config"), base).unwrap();
-        assert_eq!(roaming_rnode_count(base), 2);
+        assert_eq!(roaming_rnode_count(base), Some(2));
 
         assert!(migrate_roaming_rnodes_to_gateway(&dir));
 
         let content = read_config(&dir).unwrap();
-        assert_eq!(roaming_rnode_count(&content), 0);
+        assert_eq!(roaming_rnode_count(&content), Some(0));
         assert!(content.contains("    mode = gateway  # chosen at setup\n"));
         assert!(content.contains("    interface_mode = gateway\n"));
         assert!(content.contains("    mode = full\n"));

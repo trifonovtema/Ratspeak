@@ -132,7 +132,7 @@ ratspeak/
 | SOS | a red SOS button (Home on a desktop, the middle tab on a phone), held 2 s then a 5 s countdown, alerts the emergency contacts chosen in Settings and shares an exact location with them every 5 minutes until "I'm safe", with the Map off too and after a restart; a saved contact's SOS (its marker; a plain text "SOS" stays a message) fills the screen, sounds an alarm and pulses red on the Map; see [SOS](#sos) | `crates/ratspeak-runtime/src/sos.rs`, `crates/ratspeak-tauri/src/commands/sos.rs`, `dashboard/static/js/sos.js` |
 | Setup codes | servers, the Offline Inbox and options shared as a QR code, a `ratspeak://setup` link or text, reviewed before they apply | `dashboard/static/js/setup_code.js`, `src-tauri/src/setup_deep_link.rs` |
 | Radio defaults | a new LoRa radio starts on the boards' settings: region Europe at 868.825 MHz, the "Heltec V4 boards" preset (125 kHz, SF7, CR7, 14 dBm); upstream: Americas 915 MHz, Medium Fast | `crates/ratspeak-core/src/radio.rs`, `dashboard/static/js/modals.js` |
-| Bridging radio and internet | a new LoRa radio uses the Gateway interface mode (upstream: Roaming), and radios left in Roaming move to Gateway once on update; Relay for other devices is Automatic when never chosen (upstream: Off), and Automatic now also relays when a radio is connected (upstream: never), so a device with a board and Wi-Fi or a wired connection links the radio side to the internet, its announces on the radio capped at 2% of airtime; see [Over LoRa with Heltec V4 boards](#over-lora-with-heltec-v4-boards) | `crates/ratspeak-runtime/src/rns_config.rs`, `crates/ratspeak-runtime/src/lib.rs`, `crates/ratspeak-tauri/src/commands/interfaces.rs`, `dashboard/static/js/modals.js` |
+| Bridging radio and internet | a new LoRa radio uses the Gateway interface mode (upstream: Roaming), and radios left in Roaming move to Gateway once on update; Relay for other devices is Automatic when never chosen (upstream: Off), and Automatic now also relays when a radio is connected (upstream: never), so a device with a board and Wi-Fi or a wired connection links the radio side to the internet; announces it relays onto the radio are capped at 2% of the radio's bitrate (Roaming sends them uncapped), and paths learned over the radio last 7 days instead of Roaming's 6 hours, until a failed delivery marks one unresponsive and the next announce replaces it; see [Over LoRa with Heltec V4 boards](#over-lora-with-heltec-v4-boards) | `crates/ratspeak-runtime/src/rns_config.rs`, `crates/ratspeak-runtime/src/lib.rs`, `crates/ratspeak-tauri/src/commands/interfaces.rs`, `dashboard/static/js/modals.js` |
 | Incoming size | messages and attachments up to 128 MB arrive by default: Settings › General › Limit incoming messages to 1 MB is off unless turned on (upstream: on) | `crates/ratspeak-runtime/src/state.rs`, `crates/ratspeak-tauri/src/commands/interfaces.rs`, `dashboard/index.html` |
 | Announces | auto-announce every 20 minutes by default (upstream: 1 hour), with 20 minutes in the list | `crates/ratspeak-runtime/src/lib.rs`, `dashboard/static/js/settings.js` |
 | Board firmware | a LoRa radio's detail names the firmware of the board it talks to: `1.86-tema.1` for ours, `1.86` for others; needs our rsReticulum fork; see [Board firmware version](#board-firmware-version) | `crates/ratspeak-runtime/src/state.rs`, `dashboard/static/js/network_view.js`, `../rsReticulum` branch `ratspeak-fork` |
@@ -500,9 +500,13 @@ About 3.9 kbit/s: text and voice messages get through; Opus calls
 A phone or computer with a board and Wi-Fi or a wired connection relays
 between the radio and the internet by itself (Relay for other devices:
 Automatic, the radio in Gateway mode), so a phone that has only its board
-reaches people on the internet through it. Gateway caps announces sent on
-the radio at 2% of airtime. A photo over the radio is best sent Small
-(about 250 KB, minutes of airtime); larger ones take an hour or more.
+reaches people on the internet through it. Announces relayed onto the radio
+are held to 2% of its bitrate, which Roaming does not do; that is still
+above the 0.1% duty cycle noted under Voice over LoRa, and each bridge in
+range adds its own share. A photo over the radio is best sent Small (about
+250 KB, minutes of airtime); larger ones take an hour or more, and with no
+1 MB limit by default an internet sender can start one that the bridge's
+radio cannot finish.
 
 ### Voice over LoRa
 

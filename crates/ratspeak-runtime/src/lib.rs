@@ -1073,7 +1073,9 @@ fn persisted_startup_transport_mode(state: &AppState, config_dir: &std::path::Pa
     } else {
         "auto"
     };
-    db::set_setting(&state.db, "transport_mode", mode);
+    if let Err(error) = db::try_set_setting(&state.db, "transport_mode", mode) {
+        tracing::warn!(%error, "failed to save the default relay mode");
+    }
     mode.to_string()
 }
 
@@ -1222,16 +1224,19 @@ fn migrate_roaming_rnodes_for_startup(state: &AppState, config_dir: &std::path::
         return;
     }
     let config_written = rns_config::migrate_roaming_rnodes_to_gateway(config_dir);
-    let still_roaming = rns_config::read_config(config_dir)
-        .is_some_and(|content| rns_config::roaming_rnode_count(&content) > 0);
-    if still_roaming {
-        tracing::warn!("failed to move Roaming radios to Gateway; will retry at next start");
+    // No config yet means no radios: new ones start in Gateway anyway.
+    let left = rns_config::read_config(config_dir)
+        .map_or(Some(0), |content| rns_config::roaming_rnode_count(&content));
+    if left != Some(0) {
+        tracing::warn!("Roaming radios not moved to Gateway; will retry at next start");
         return;
     }
     if config_written {
         tracing::info!("moved Roaming radios to Gateway");
     }
-    db::set_setting(&state.db, &key, "true");
+    if let Err(error) = db::try_set_setting(&state.db, &key, "true") {
+        tracing::warn!(%error, "failed to record the Roaming to Gateway move");
+    }
 }
 
 fn reconcile_persisted_transport_mode_for_startup(state: &AppState, config_dir: &std::path::Path) {
@@ -11169,6 +11174,31 @@ mod transport_startup_tests {
             db::get_setting(&state.db, "transport_mode").as_deref(),
             Some("auto")
         );
+        std::fs::remove_dir_all(root).ok();
+    }
+
+    #[test]
+    fn startup_retries_the_roaming_move_while_the_config_does_not_parse() {
+        let root = temp_root("roaming-bad");
+        let state = state_for_root(root.clone());
+        let config_dir = state.config.rns_config_dir.clone();
+        let broken = "[interfaces]\n[[Radio]\ntype = RNodeInterface\nmode = roaming\n";
+        assert_eq!(rns_config::roaming_rnode_count(broken), None);
+        // write_config refuses a config that does not parse; a hand edit does not.
+        std::fs::create_dir_all(&config_dir).unwrap();
+        std::fs::write(config_dir.join("config"), broken).unwrap();
+
+        migrate_roaming_rnodes_for_startup(&state, &config_dir);
+        // The hand edit is fixed.
+        std::fs::write(
+            config_dir.join("config"),
+            "[interfaces]\n[[Radio]]\ntype = RNodeInterface\nmode = roaming\n",
+        )
+        .unwrap();
+        migrate_roaming_rnodes_for_startup(&state, &config_dir);
+
+        let content = rns_config::read_config(&config_dir).unwrap();
+        assert!(content.contains("mode = gateway"));
         std::fs::remove_dir_all(root).ok();
     }
 
