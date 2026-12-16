@@ -1021,6 +1021,12 @@ impl core::error::Error for ratspeak_tauri::error::AppError
 impl core::fmt::Display for ratspeak_tauri::error::AppError
 pub fn ratspeak_tauri::error::AppError::fmt(&self, &mut core::fmt::Formatter<'_>) -> core::fmt::Result
 pub type ratspeak_tauri::error::AppResult<T> = core::result::Result<T, ratspeak_tauri::error::AppError>
+pub mod ratspeak_tauri::fork_i18n
+pub struct ratspeak_tauri::fork_i18n::SetUiLanguageArgs
+pub fn ratspeak_tauri::fork_i18n::load(&ratspeak_db::db::DbPool)
+pub fn ratspeak_tauri::fork_i18n::on_change(impl core::ops::function::Fn() + core::marker::Send + core::marker::Sync + 'static)
+pub async fn ratspeak_tauri::fork_i18n::set_ui_language(tauri::state::State<'_, alloc::sync::Arc<ratspeak_runtime::state::AppState>>, ratspeak_tauri::fork_i18n::SetUiLanguageArgs) -> ratspeak_tauri::error::AppResult<serde_json::value::Value>
+pub fn ratspeak_tauri::fork_i18n::text(&'static str) -> &'static str
 pub mod ratspeak_tauri::invoke_gate
 pub fn ratspeak_tauri::invoke_gate::gated<R: tauri::Runtime>(impl core::ops::function::Fn(tauri::ipc::Invoke<R>) -> bool + core::marker::Send + core::marker::Sync + 'static) -> impl core::ops::function::Fn(tauri::ipc::Invoke<R>) -> bool + core::marker::Send + core::marker::Sync + 'static
 pub mod ratspeak_tauri::notifier
