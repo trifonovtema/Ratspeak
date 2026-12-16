@@ -97,12 +97,21 @@ impl TauriNotifier {
             // iOS shows the banner silently. The OS still owns Sounds,
             // Haptics, silent-mode and Focus decisions.
             // This fork: a sound file of ours in Library/Sounds (the ring for
-            // a call, a chime for the rest), so the alert is never silent;
-            // `default` names no file and is left to UserNotifications'
-            // missing-file fallback. A call's alert is silent while the app
-            // rings by itself (ratspeak_runtime::alert_sound).
-            let call = kind == ratspeak_core::NativeNotificationKind::Call;
-            match ratspeak_runtime::alert_sound::notification_sound(call) {
+            // a call, the siren sos.js plays for an SOS, a chime for the
+            // rest), so the alert is never silent; `default` names no file
+            // and is left to UserNotifications' missing-file fallback. A
+            // call's alert is silent while the app rings by itself
+            // (ratspeak_runtime::alert_sound).
+            let alert = match kind {
+                ratspeak_core::NativeNotificationKind::Call => {
+                    ratspeak_runtime::alert_sound::AlertKind::Call
+                }
+                ratspeak_core::NativeNotificationKind::Sos => {
+                    ratspeak_runtime::alert_sound::AlertKind::Sos
+                }
+                _ => ratspeak_runtime::alert_sound::AlertKind::Message,
+            };
+            match ratspeak_runtime::alert_sound::notification_sound(alert) {
                 ratspeak_runtime::alert_sound::AlertSound::File(name) => {
                     builder = builder.sound(name);
                 }
@@ -143,7 +152,10 @@ impl TauriNotifier {
 }
 
 #[cfg(any(target_os = "android", test))]
-fn android_notification_payload(notification: &NativeNotification) -> Result<String, &'static str> {
+fn android_notification_payload(
+    notification: &NativeNotification,
+    app_rings: bool,
+) -> Result<String, &'static str> {
     if notification
         .thread_id
         .as_deref()
@@ -157,7 +169,7 @@ fn android_notification_payload(notification: &NativeNotification) -> Result<Str
         | ratspeak_core::NativeNotificationKind::Game => "ratspeak_messages",
         ratspeak_core::NativeNotificationKind::Call => "ratspeak_calls",
         // This fork: an alarm sound of its own (RatspeakNotifications.kt).
-        ratspeak_core::NativeNotificationKind::Sos => "ratspeak_sos",
+        ratspeak_core::NativeNotificationKind::Sos => "ratspeak_sos_siren",
     };
     // Normal notification text is already abbreviated by the runtime's privacy
     // policy. These outer bounds also protect the JNI/Binder boundary against
@@ -170,6 +182,9 @@ fn android_notification_payload(notification: &NativeNotification) -> Result<Str
         "route": notification.thread_id,
         "id": notification.notification_id,
         "channel": channel_id,
+        // This fork: a call the app rings by itself (alert_sound), asked for
+        // or already playing, posts its alert without a second sound.
+        "silent": app_rings && notification.kind == ratspeak_core::NativeNotificationKind::Call,
     })
     .to_string();
     if payload.len() > 16 * 1024 {
@@ -318,7 +333,8 @@ mod android {
     }
 
     pub(super) fn notify(notification: NativeNotification) {
-        let payload = match android_notification_payload(&notification) {
+        let app_rings = ratspeak_runtime::alert_sound::app_rings();
+        let payload = match android_notification_payload(&notification, app_rings) {
             Ok(payload) => payload,
             Err(reason) => {
                 tracing::warn!(reason, "Android notification payload rejected");
@@ -377,12 +393,16 @@ mod tests {
         let original =
             NativeNotification::message("Message from Alice", "Private preview", &route, 1250);
         let payload: serde_json::Value =
-            serde_json::from_str(&android_notification_payload(&original).unwrap()).unwrap();
+            serde_json::from_str(&android_notification_payload(&original, true).unwrap()).unwrap();
         assert_eq!(payload["title"], original.title);
         assert_eq!(payload["body"], original.body);
         assert_eq!(payload["route"], route);
         assert_eq!(payload["id"], 1250);
         assert_eq!(payload["channel"], "ratspeak_messages");
+        assert_eq!(
+            payload["silent"], false,
+            "only a call gives way to the ring"
+        );
         let call = NativeNotification::call(
             "Incoming call",
             "Tap to open Ratspeak",
@@ -390,13 +410,21 @@ mod tests {
             3_000_005,
         );
         let payload: serde_json::Value =
-            serde_json::from_str(&android_notification_payload(&call).unwrap()).unwrap();
+            serde_json::from_str(&android_notification_payload(&call, false).unwrap()).unwrap();
         assert_eq!(payload["channel"], "ratspeak_calls");
+        assert_eq!(payload["silent"], false);
+        let payload: serde_json::Value =
+            serde_json::from_str(&android_notification_payload(&call, true).unwrap()).unwrap();
+        assert_eq!(
+            payload["silent"], true,
+            "the app's own ring is the call's sound"
+        );
         let sos = NativeNotification::sos("SOS from Alice", "Needs help.", &route, 5_000_001);
         let payload: serde_json::Value =
-            serde_json::from_str(&android_notification_payload(&sos).unwrap()).unwrap();
-        assert_eq!(payload["channel"], "ratspeak_sos");
+            serde_json::from_str(&android_notification_payload(&sos, true).unwrap()).unwrap();
+        assert_eq!(payload["channel"], "ratspeak_sos_siren");
         assert_eq!(payload["route"], route);
+        assert_eq!(payload["silent"], false);
     }
 
     #[test]
@@ -433,7 +461,7 @@ mod tests {
             format!("lxmf:{}", "ab".repeat(16)),
             1001,
         );
-        let payload = android_notification_payload(&message).unwrap();
+        let payload = android_notification_payload(&message, false).unwrap();
         assert!(payload.len() <= 16 * 1024);
         let payload: serde_json::Value = serde_json::from_str(&payload).unwrap();
         assert_eq!(payload["title"].as_str().unwrap().chars().count(), 512);

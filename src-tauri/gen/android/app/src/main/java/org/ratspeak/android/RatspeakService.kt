@@ -27,7 +27,7 @@ class RatspeakService : Service() {
         const val MSG_CHANNEL_ID = "ratspeak_messages"
         const val CALL_CHANNEL_ID = "ratspeak_calls"
         // This fork: a contact's SOS, an alarm of its own (RatspeakNotifications).
-        const val SOS_CHANNEL_ID = "ratspeak_sos"
+        const val SOS_CHANNEL_ID = "ratspeak_sos_siren"
         const val NOTIFICATION_ID = 1
         const val ACTION_STOP = "STOP"
         private const val SERVICE_READY_TIMEOUT_MS = 1_500L
@@ -277,7 +277,7 @@ class RatspeakService : Service() {
     private fun createSosNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             getSystemService(NotificationManager::class.java)
-                .createNotificationChannel(RatspeakNotifications.sosChannel())
+                .createNotificationChannel(RatspeakNotifications.sosChannel(this))
         }
     }
 

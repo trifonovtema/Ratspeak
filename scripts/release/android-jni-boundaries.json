@@ -150,6 +150,14 @@
       "methods": [
         ["currentOutput", "(Landroid/content/Context;)Ljava/lang/String;"]
       ]
+    },
+    {
+      "name": "org.ratspeak.android.RatspeakAlertSound",
+      "methods": [
+        ["startRing", "(Landroid/content/Context;)Z"],
+        ["stopRing", "(Landroid/content/Context;)V"],
+        ["isRinging", "()Z"]
+      ]
     }
   ]
 }

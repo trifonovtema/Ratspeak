@@ -6,11 +6,12 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
-import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.core.app.NotificationCompat
@@ -39,6 +40,10 @@ object RatspeakNotifications {
         RatspeakService.CALL_CHANNEL_ID,
         RatspeakService.SOS_CHANNEL_ID,
     )
+    // This fork: a call the app rings for by itself (RatspeakAlertSound)
+    // posts here, a calls channel of no sound, so the ring stays its only
+    // sound while it still shows on top and on a locked screen.
+    internal const val CALL_QUIET_CHANNEL_ID = "ratspeak_calls_ringing"
     // This fork: an SOS alarm vibrates long, as the in-app alert does.
     private val SOS_VIBRATION = longArrayOf(0L, 400L, 200L, 400L, 200L, 400L)
 
@@ -67,7 +72,9 @@ object RatspeakNotifications {
         val manager = context.applicationContext.getSystemService(NotificationManager::class.java)
         for (shown in manager.activeNotifications) {
             val alert = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                shown.notification.channelId in alertChannels
+                shown.notification.channelId.let {
+                    it in alertChannels || it == CALL_QUIET_CHANNEL_ID
+                }
             } else {
                 shown.id != RatspeakService.NOTIFICATION_ID
             }
@@ -100,6 +107,8 @@ object RatspeakNotifications {
         val route: String?,
         val id: Int?,
         val channel: String,
+        // This fork: the app rings for this call by itself (alert_sound.rs).
+        val silent: Boolean = false,
     )
 
     internal interface Delivery {
@@ -126,7 +135,10 @@ object RatspeakNotifications {
         val payload = parsePayload(serialized) ?: return INVALID_PAYLOAD
         return try {
             if (!delivery.permitted(context)) return PERMISSION_DENIED
-            ensureChannel(context, payload.channel)
+            val call = payload.channel == RatspeakService.CALL_CHANNEL_ID
+            val quietCall = call && (payload.silent || RatspeakAlertSound.isRinging())
+            val channel = if (quietCall) CALL_QUIET_CHANNEL_ID else payload.channel
+            ensureChannel(context, channel)
             val id = payload.id ?: generatedId.getAndUpdate { current ->
                 if (current == Int.MAX_VALUE) 5_000_000 else current + 1
             }
@@ -135,9 +147,8 @@ object RatspeakNotifications {
                 context, id, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
-            val call = payload.channel == RatspeakService.CALL_CHANNEL_ID
             val sos = payload.channel == RatspeakService.SOS_CHANNEL_ID
-            val builder = NotificationCompat.Builder(context, payload.channel)
+            val builder = NotificationCompat.Builder(context, channel)
                 .setContentTitle(payload.title)
                 .setContentText(payload.body)
                 .setAutoCancel(true)
@@ -146,7 +157,10 @@ object RatspeakNotifications {
                     if (call || sos) NotificationCompat.PRIORITY_MAX
                     else NotificationCompat.PRIORITY_DEFAULT
                 )
-                .setDefaults(Notification.DEFAULT_ALL)
+                // Before Android 8 the alert itself carries the sound.
+                .setDefaults(
+                    if (quietCall) Notification.DEFAULT_LIGHTS else Notification.DEFAULT_ALL
+                )
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 // This fork: a contact's alerts share one id, so every new
                 // message sounds; only an update of the same call stays quiet.
@@ -156,8 +170,6 @@ object RatspeakNotifications {
             if (call) {
                 builder.setCategory(NotificationCompat.CATEGORY_CALL)
                     .setFullScreenIntent(pendingIntent, true)
-                // The app rings by itself (RatspeakAlertSound): no second sound.
-                if (RatspeakAlertSound.isRinging()) builder.setSilent(true)
             }
             if (sos) {
                 builder.setCategory(NotificationCompat.CATEGORY_ALARM)
@@ -182,7 +194,11 @@ object RatspeakNotifications {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager.getNotificationChannel(id) != null) return
         if (id == RatspeakService.SOS_CHANNEL_ID) {
-            manager.createNotificationChannel(sosChannel())
+            manager.createNotificationChannel(sosChannel(context))
+            return
+        }
+        if (id == CALL_QUIET_CHANNEL_ID) {
+            manager.createNotificationChannel(quietCallChannel())
             return
         }
         val calls = id == RatspeakService.CALL_CHANNEL_ID
@@ -198,16 +214,32 @@ object RatspeakNotifications {
         manager.createNotificationChannel(channel)
     }
 
-    /** This fork: the SOS channel, with the phone's alarm sound. */
+    /** This fork: calls while the app rings by itself; the ring is their sound. */
     @RequiresApi(Build.VERSION_CODES.O)
-    internal fun sosChannel(): NotificationChannel {
-        val sound = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+    internal fun quietCallChannel(): NotificationChannel = NotificationChannel(
+        CALL_QUIET_CHANNEL_ID, "Calls while ringing", NotificationManager.IMPORTANCE_HIGH,
+    ).apply {
+        description = "Incoming calls while Ratspeak plays its own ring"
+        setSound(null, null)
+        enableVibration(false)
+        lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+    }
+
+    /**
+     * This fork: the SOS channel. Its sound is the app's own siren
+     * (res/raw/ratspeak_sos_siren.wav), as an alarm, repeated until it is seen.
+     */
+    @RequiresApi(Build.VERSION_CODES.O)
+    internal fun sosChannel(context: Context): NotificationChannel {
+        val sound = Uri.Builder()
+            .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
+            .authority(context.packageName)
+            .appendPath(R.raw.ratspeak_sos_siren.toString())
+            .build()
         return NotificationChannel(
             RatspeakService.SOS_CHANNEL_ID, "SOS", NotificationManager.IMPORTANCE_HIGH,
         ).apply {
-            description = "A contact's SOS: loud until it is seen"
+            description = "A contact's SOS: a siren until it is seen"
             setSound(
                 sound,
                 AudioAttributes.Builder()
@@ -254,7 +286,8 @@ object RatspeakNotifications {
             val route = if (json.isNull("route")) null else json.opt("route") as? String ?: return null
             if (route != null && !validRoute(route)) return null
             val id = if (json.isNull("id")) null else json.opt("id") as? Int ?: return null
-            Payload(title, body, route, id, channel)
+            val silent = json.optBoolean("silent", false)
+            Payload(title, body, route, id, channel, silent)
         } catch (_: Exception) {
             null
         }

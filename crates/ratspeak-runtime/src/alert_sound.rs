@@ -187,6 +187,39 @@ pub(crate) fn message_wav(sample_rate: u32) -> Vec<u8> {
     )
 }
 
+/// The SOS siren sos.js plays, `seconds` long: a square wave of 960 Hz for
+/// half a second, then 720 Hz, at a fixed level. Whole numbers only, so the
+/// Android copy (res/raw/ratspeak_sos_siren.wav) is these very bytes.
+pub(crate) fn siren_wav(sample_rate: u32, seconds: u32) -> Vec<u8> {
+    let samples = (0..u64::from(sample_rate * seconds))
+        .map(|n| {
+            let rate = u64::from(sample_rate);
+            let hz = if (2 * n / rate) % 2 == 0 {
+                SIREN_HIGH_HZ
+            } else {
+                SIREN_LOW_HZ
+            };
+            if (2 * n * hz / rate) % 2 == 0 {
+                SIREN_LEVEL
+            } else {
+                -SIREN_LEVEL
+            }
+        })
+        .collect::<Vec<f32>>();
+    wav(&samples, sample_rate)
+}
+
+const SIREN_HIGH_HZ: u64 = 960;
+const SIREN_LOW_HZ: u64 = 720;
+/// Louder than sos.js's in-page 0.18: a notification sound plays at the
+/// phone's alarm volume, and a square wave is loud at half of full scale.
+const SIREN_LEVEL: f32 = 0.5;
+/// Seconds of siren in the SOS notification on the iPhone, which plays
+/// under 30 seconds of a notification sound, once.
+pub(crate) const SOS_SIREN_SECONDS: u32 = 28;
+/// Seconds of siren in Android's copy, which its SOS notification repeats.
+pub(crate) const ANDROID_SIREN_SECONDS: u32 = 4;
+
 /// The rate of the ring the app plays itself.
 pub(crate) const RING_SAMPLE_RATE: u32 = 44_100;
 /// Notification sounds: iOS plays at most 30 seconds of one.
@@ -195,6 +228,7 @@ pub(crate) const NOTIFICATION_SAMPLE_RATE: u32 = 22_050;
 pub(crate) const NOTIFICATION_RING_ROUNDS: usize = 8;
 pub(crate) const CALL_SOUND_FILE: &str = "ratspeak-call.wav";
 pub(crate) const MESSAGE_SOUND_FILE: &str = "ratspeak-message.wav";
+pub(crate) const SOS_SOUND_FILE: &str = "ratspeak-sos.wav";
 
 /// Starts the incoming ring for the call on `link` (or any ringing call
 /// when `None`); true when it plays. A ring already playing goes on.
@@ -324,6 +358,12 @@ pub(crate) fn ringing() -> bool {
     }
 }
 
+/// Whether a call's alert should stay quiet because the app rings by
+/// itself, now or as soon as its ring starts (Android's notifier).
+pub fn app_rings() -> bool {
+    ringing()
+}
+
 /// A message arrived while the app is open: its sound and a vibration, or
 /// only the vibration with the silent switch on. True when it played.
 pub fn message_alert() -> bool {
@@ -348,18 +388,27 @@ pub enum AlertSound {
     File(&'static str),
 }
 
-/// The sound of a call's (`call`) or a message's notification. A call's is
-/// silent while the app rings by itself, so the two never play at once.
-pub fn notification_sound(call: bool) -> AlertSound {
+/// What a notification is about, for its sound.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlertKind {
+    Call,
+    Message,
+    /// A contact's SOS: the siren.
+    Sos,
+}
+
+/// The sound of a notification of `kind`. A call's is silent while the app
+/// rings by itself, so the two never play at once.
+pub fn notification_sound(kind: AlertKind) -> AlertSound {
     #[cfg(target_os = "ios")]
     {
-        if call && ringing() {
+        if kind == AlertKind::Call && ringing() {
             return AlertSound::Silent;
         }
-        let name = if call {
-            CALL_SOUND_FILE
-        } else {
-            MESSAGE_SOUND_FILE
+        let name = match kind {
+            AlertKind::Call => CALL_SOUND_FILE,
+            AlertKind::Message => MESSAGE_SOUND_FILE,
+            AlertKind::Sos => SOS_SOUND_FILE,
         };
         if crate::platform_ios::alert::install_sound(name) {
             AlertSound::File(name)
@@ -369,7 +418,7 @@ pub fn notification_sound(call: bool) -> AlertSound {
     }
     #[cfg(not(target_os = "ios"))]
     {
-        let _ = call;
+        let _ = kind;
         AlertSound::Default
     }
 }
@@ -379,6 +428,7 @@ pub(crate) fn sound_file(name: &str) -> Option<Vec<u8>> {
     match name {
         CALL_SOUND_FILE => Some(ring_wav(NOTIFICATION_SAMPLE_RATE, NOTIFICATION_RING_ROUNDS)),
         MESSAGE_SOUND_FILE => Some(message_wav(NOTIFICATION_SAMPLE_RATE)),
+        SOS_SOUND_FILE => Some(siren_wav(NOTIFICATION_SAMPLE_RATE, SOS_SIREN_SECONDS)),
         _ => None,
     }
 }
@@ -422,6 +472,42 @@ mod tests {
     }
 
     #[test]
+    fn the_siren_alternates_960_and_720_hz_each_half_second() {
+        let rate = 8000;
+        let bytes = siren_wav(rate, 2);
+        let samples: Vec<i16> = bytes[44..]
+            .chunks(2)
+            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
+        assert_eq!(samples.len(), 2 * rate as usize);
+        let flips = |from: usize, to: usize| {
+            samples[from..to]
+                .windows(2)
+                .filter(|w| w[0] != w[1])
+                .count()
+        };
+        let half = rate as usize / 2;
+        // Two flips a cycle: 480 cycles in the high half, 360 in the low.
+        assert!(flips(0, half).abs_diff(960) <= 1);
+        assert!(flips(half, 2 * half).abs_diff(720) <= 1);
+        let level = (SIREN_LEVEL * i16::MAX as f32).round() as i16;
+        assert!(samples.iter().all(|s| s.abs() == level));
+    }
+
+    #[test]
+    fn android_plays_the_same_siren() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../src-tauri/gen/android/app/src/main/res/raw/ratspeak_sos_siren.wav"
+        );
+        let file = std::fs::read(path).expect("Android's siren");
+        assert!(
+            file == siren_wav(NOTIFICATION_SAMPLE_RATE, ANDROID_SIREN_SECONDS),
+            "res/raw/ratspeak_sos_siren.wav is not alert_sound::siren_wav"
+        );
+    }
+
+    #[test]
     fn notification_sounds_fit_the_30_second_limit() {
         let call = sound_file(CALL_SOUND_FILE).unwrap();
         let seconds = header_u32(&call, 40) as f32 / 2.0 / NOTIFICATION_SAMPLE_RATE as f32;
@@ -429,6 +515,9 @@ mod tests {
         let message = sound_file(MESSAGE_SOUND_FILE).unwrap();
         let seconds = header_u32(&message, 40) as f32 / 2.0 / NOTIFICATION_SAMPLE_RATE as f32;
         assert!(seconds > 0.3 && seconds < 1.0, "{seconds}");
+        let sos = sound_file(SOS_SOUND_FILE).unwrap();
+        let seconds = header_u32(&sos, 40) as f32 / 2.0 / NOTIFICATION_SAMPLE_RATE as f32;
+        assert!(seconds > 20.0 && seconds < 30.0, "{seconds}");
         assert!(sound_file("other.wav").is_none());
     }
 
@@ -440,7 +529,8 @@ mod tests {
         assert!(!start_ring(None));
         assert!(!ringing());
         assert!(!message_alert());
-        assert_eq!(notification_sound(true), AlertSound::Default);
+        assert_eq!(notification_sound(AlertKind::Call), AlertSound::Default);
+        assert_eq!(notification_sound(AlertKind::Sos), AlertSound::Default);
         stop_ring();
     }
 }

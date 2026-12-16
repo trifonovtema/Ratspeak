@@ -547,8 +547,9 @@
 
     // A siren while the alarm is on screen, for a minute at most: from Web
     // Audio, or on Android, whose page has no audio of its own, from the
-    // app (RatspeakAlertSound.kt). Stopping it there also withdraws the SOS
-    // notification, which repeats its alarm until it is seen.
+    // app (RatspeakAlertSound.kt), which plays it only while the app is on
+    // screen. Stopping it there also withdraws the SOS notification, which
+    // repeats its alarm until it is seen.
     function _androidSiren() {
         var bridge = window.RatspeakAndroid;
         if (!bridge || typeof bridge.playSosSiren !== 'function' ||

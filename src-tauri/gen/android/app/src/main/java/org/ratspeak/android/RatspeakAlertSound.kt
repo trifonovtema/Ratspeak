@@ -25,17 +25,19 @@ import android.os.VibratorManager
  * plays on the ring stream (silent and vibrate modes mute it) and vibrates
  * with it unless the phone is set to silent.
  *
- * The SOS siren: the page plays it while a contact's SOS fills the screen
- * (sos.js); Android's page has no Web Audio of its own. It plays as an
- * alarm, for a minute at most.
+ * The SOS siren: the page asks for it while a contact's SOS fills the
+ * screen (sos.js); Android's page has no Web Audio of its own. It plays as
+ * an alarm, for a minute at most, and only while the app is on screen: in
+ * the background the SOS notification sounds the same siren, and the app's
+ * waits for it to come back.
  */
 object RatspeakAlertSound {
     private const val TAG = "RatspeakAlertSound"
     private const val SIREN_MS = 60_000L
+    // res/raw/ratspeak_sos_siren.wav: alert_sound::siren_wav, a 44-byte
+    // header and 16-bit mono PCM at this rate (a Rust test pins its bytes).
     private const val SIREN_RATE = 22_050
-    private const val SIREN_HIGH_HZ = 960.0
-    private const val SIREN_LOW_HZ = 720.0
-    private const val SIREN_GAIN = 0.18
+    private const val WAV_HEADER_BYTES = 44
     private val RING_VIBRATION = longArrayOf(0L, 800L, 800L)
 
     private val handler = Handler(Looper.getMainLooper())
@@ -46,6 +48,8 @@ object RatspeakAlertSound {
     private var ringModeSet = false
     private var sirenTrack: AudioTrack? = null
     private var sirenStop: Runnable? = null
+    private var sirenWanted = false
+    private var onScreen = false
     private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
         // Another call (a phone call) takes over: stop ringing over it.
         if (change == AudioManager.AUDIOFOCUS_LOSS) handler.post { stopRingNow() }
@@ -171,10 +175,44 @@ object RatspeakAlertSound {
         }
     }
 
-    /** Starts the SOS siren for a minute at most; a siren playing starts over. */
+    /**
+     * The page wants the SOS siren: it plays now if the app is on screen, or
+     * once it comes back. True when it plays or waits to.
+     */
     @JvmStatic
     @Synchronized
-    fun startSiren(context: Context): Boolean {
+    fun requestSiren(context: Context): Boolean {
+        sirenWanted = true
+        return !onScreen || startSiren(context)
+    }
+
+    /** The SOS was seen: no siren, now or later. */
+    @JvmStatic
+    @Synchronized
+    fun cancelSiren() {
+        sirenWanted = false
+        stopSirenNow()
+    }
+
+    /** The app is on screen (MainActivity.onStart); true when a waiting siren starts. */
+    @JvmStatic
+    @Synchronized
+    fun screenShown(context: Context): Boolean {
+        onScreen = true
+        return sirenWanted && sirenTrack == null && startSiren(context)
+    }
+
+    /** The app left the screen (MainActivity.onStop): the siren waits. */
+    @JvmStatic
+    @Synchronized
+    fun screenHidden() {
+        onScreen = false
+        stopSirenNow()
+    }
+
+    /** Starts the SOS siren for a minute at most; a siren playing starts over. */
+    @Synchronized
+    private fun startSiren(context: Context): Boolean {
         stopSirenNow()
         appContext = context.applicationContext
         val attributes = AudioAttributes.Builder()
@@ -182,10 +220,11 @@ object RatspeakAlertSound {
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
         return try {
-            val track = loopingTrack(attributes, sirenPcm(), SIREN_RATE)
+            val track = loopingTrack(attributes, sirenPcm(context), SIREN_RATE)
             track.play()
             sirenTrack = track
-            val stop = Runnable { stopSirenNow() }
+            // Its minute is up: it does not start again when the app returns.
+            val stop = Runnable { cancelSiren() }
             sirenStop = stop
             handler.postDelayed(stop, SIREN_MS)
             true
@@ -194,9 +233,6 @@ object RatspeakAlertSound {
             false
         }
     }
-
-    @JvmStatic
-    fun stopSiren() = stopSirenNow()
 
     @Synchronized
     private fun stopSirenNow() {
@@ -210,21 +246,10 @@ object RatspeakAlertSound {
         }
     }
 
-    /** One second of the siren sos.js plays: a square wave, 960 Hz then 720 Hz. */
-    private fun sirenPcm(): ByteArray {
-        val samples = SIREN_RATE
-        val bytes = ByteArray(samples * 2)
-        var phase = 0.0
-        for (i in 0 until samples) {
-            val freq = if (i < samples / 2) SIREN_HIGH_HZ else SIREN_LOW_HZ
-            phase += freq / SIREN_RATE
-            if (phase >= 1.0) phase -= 1.0
-            val value = (if (phase < 0.5) SIREN_GAIN else -SIREN_GAIN) * Short.MAX_VALUE
-            val short = value.toInt()
-            bytes[i * 2] = (short and 0xff).toByte()
-            bytes[i * 2 + 1] = ((short shr 8) and 0xff).toByte()
-        }
-        return bytes
+    /** The siren the SOS notification sounds too (RatspeakNotifications.sosChannel). */
+    private fun sirenPcm(context: Context): ByteArray {
+        val wav = context.resources.openRawResource(R.raw.ratspeak_sos_siren).use { it.readBytes() }
+        return wav.copyOfRange(WAV_HEADER_BYTES, wav.size)
     }
 
     private fun loopingTrack(attributes: AudioAttributes, pcm: ByteArray, rate: Int): AudioTrack {

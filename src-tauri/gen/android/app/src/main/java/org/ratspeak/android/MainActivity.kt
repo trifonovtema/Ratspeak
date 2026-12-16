@@ -540,7 +540,17 @@ class MainActivity : TauriActivity() {
         super.onPause()
     }
 
+    override fun onStart() {
+        super.onStart()
+        // This fork: an SOS still on screen sounds its siren again, and the
+        // alarm notification, its sound in the background, is seen now.
+        if (RatspeakAlertSound.screenShown(applicationContext)) {
+            RatspeakNotifications.withdrawSos(applicationContext)
+        }
+    }
+
     override fun onStop() {
+        RatspeakAlertSound.screenHidden()
         super.onStop()
         // Home or another app only backgrounds a task; a failed start closes.
         if (RatspeakNativeBridge.coreStartupFailed && !isChangingConfigurations) {
@@ -1959,16 +1969,17 @@ class MainActivity : TauriActivity() {
             }
         }
 
-        // This fork: the SOS siren (sos.js); stopping it also withdraws the
-        // SOS alarm notification, which repeats until it is seen.
+        // This fork: the SOS siren (sos.js), only while the app is on screen;
+        // stopping it also withdraws the SOS alarm notification, which
+        // repeats until it is seen.
         @JavascriptInterface
         fun playSosSiren(): Boolean {
-            return RatspeakAlertSound.startSiren(applicationContext)
+            return RatspeakAlertSound.requestSiren(applicationContext)
         }
 
         @JavascriptInterface
         fun stopSosSiren() {
-            RatspeakAlertSound.stopSiren()
+            RatspeakAlertSound.cancelSiren()
             RatspeakNotifications.withdrawSos(applicationContext)
         }
 

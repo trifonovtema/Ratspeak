@@ -5001,7 +5001,7 @@ fn android_name_based_jni_boundary_is_pinned_and_final_artifacts_are_inspected()
     let classes = manifest["classes"].as_array().expect("boundary classes");
 
     assert_eq!(manifest["schemaVersion"], 1);
-    assert_eq!(classes.len(), 14); // This fork: RatspeakAudioRoute.
+    assert_eq!(classes.len(), 15); // This fork: RatspeakAudioRoute, RatspeakAlertSound.
     assert!(
         classes.iter().any(|class| {
             class["name"] == "org.ratspeak.android.RatspeakNotifications"
@@ -12442,6 +12442,8 @@ fn phones_choose_the_speaker_or_the_earpiece() {
     assert!(!voice_audio.contains("trackUsage == AudioAttributes.USAGE_MEDIA"));
     let rules = read("src-tauri/gen/android/app/proguard-rules.pro");
     assert!(rules.contains("-keep class org.ratspeak.android.RatspeakAudioRoute { *; }"));
+    // This fork: Rust rings through it by name (voice.rs android_voice_audio).
+    assert!(rules.contains("-keep class org.ratspeak.android.RatspeakAlertSound { *; }"));
 }
 
 // This fork: the iPhone rings an incoming call by itself, in the background
@@ -12471,7 +12473,7 @@ fn the_iphone_rings_calls_and_sounds_messages_natively() {
     assert!(alert.contains("setNumberOfLoops: -1isize"));
     assert!(alert.contains("AudioServicesPlaySystemSound(SYSTEM_SOUND_VIBRATE)"));
     let notifier = read("crates/ratspeak-tauri/src/notifier.rs");
-    assert!(notifier.contains("alert_sound::notification_sound(call)"));
+    assert!(notifier.contains("alert_sound::notification_sound(alert)"));
     assert!(notifier.contains(".remove_active(vec![notification_id])"));
     let lib = read("src-tauri/src/lib.rs");
     assert!(lib.contains("voice_radio::voice_ringtone,"));

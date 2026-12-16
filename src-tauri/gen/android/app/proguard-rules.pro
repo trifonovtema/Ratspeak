@@ -34,6 +34,8 @@
 -keep class org.ratspeak.android.RatspeakVoiceMemoAudio { *; }
 # This fork: what plays now, for the speaker/earpiece control (voice/route.rs).
 -keep class org.ratspeak.android.RatspeakAudioRoute { *; }
+# This fork: the incoming ring, started and stopped from Rust (alert_sound.rs).
+-keep class org.ratspeak.android.RatspeakAlertSound { *; }
 
 # BLE permission bridge (JavaScript interface)
 -keepclassmembers class org.ratspeak.android.MainActivity$BlePermissionBridge {
