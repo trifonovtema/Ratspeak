@@ -8,5 +8,10 @@
         ]
       }
     }
+  },
+  "bundle": {
+    "resources": {
+      "gen/apple/ratspeak_iOS/ru.lproj/InfoPlist.strings": "ru.lproj/InfoPlist.strings"
+    }
   }
 }

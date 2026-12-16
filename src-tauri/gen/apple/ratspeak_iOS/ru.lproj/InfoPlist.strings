@@ -1,0 +1,10 @@
+/* This fork: permission prompts in Russian (iPhone and Mac). Keys follow Info.plist. */
+"NSBluetoothAlwaysUsageDescription" = "Ratspeak использует Bluetooth, чтобы подключаться к платам и к другим устройствам по Bluetooth, если вы это включили.";
+"NSBluetoothPeripheralUsageDescription" = "Ratspeak использует Bluetooth, чтобы подключаться к платам и к другим устройствам по Bluetooth, если вы это включили.";
+"NSCameraUsageDescription" = "Ratspeak использует камеру, чтобы сканировать QR-коды и снимать фото и видео для сообщений.";
+"NSLocalNetworkUsageDescription" = "Нужно, когда вы включаете интерфейс TCP, локальной сети или Bluetooth в настройках сети, чтобы Ratspeak мог связаться с другими узлами в вашей локальной сети.";
+"NSLocationUsageDescription" = "Ratspeak использует ваше местоположение, только когда вы делитесь им с контактом или показываете его на карте.";
+"NSLocationWhenInUseUsageDescription" = "Ratspeak использует ваше местоположение, только когда вы делитесь им с контактом или показываете его на карте.";
+"NSMicrophoneUsageDescription" = "Ratspeak использует микрофон для звонков, голосовых сообщений и видео, которые вы записываете.";
+"NSPhotoLibraryAddUsageDescription" = "Ratspeak сохраняет полученные изображения в вашу медиатеку, когда вы выбираете «Сохранить в Фото».";
+"NSPhotoLibraryUsageDescription" = "Ratspeak открывает вашу медиатеку, чтобы вы могли прикрепить к сообщению готовые фото и видео.";

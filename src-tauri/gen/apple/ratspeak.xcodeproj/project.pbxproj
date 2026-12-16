@@ -24,6 +24,7 @@
 		F66D60BB7597C1DEC5FA787E /* CoreBluetooth.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = EA3ED5ADAA5DC1FDB0BD2533 /* CoreBluetooth.framework */; };
 		F72579E305F7882D70E46D8E /* main.mm in Sources */ = {isa = PBXBuildFile; fileRef = E8738DFE9AC232CFFBA9F4D6 /* main.mm */; };
 		FD58DD1D74D7F7863EC8EABD /* libapp.a in Frameworks */ = {isa = PBXBuildFile; fileRef = 8A62DE8120B0F8E5EE6C74A4 /* libapp.a */; };
+		F0A1B2C3D4E5F60718293A01 /* InfoPlist.strings in Resources */ = {isa = PBXBuildFile; fileRef = F0A1B2C3D4E5F60718293A03 /* InfoPlist.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -53,6 +54,7 @@
 		E3E4819C932708665B9470C1 /* Security.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Security.framework; path = System/Library/Frameworks/Security.framework; sourceTree = SDKROOT; };
 		E8738DFE9AC232CFFBA9F4D6 /* main.mm */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.objcpp; path = main.mm; sourceTree = "<group>"; };
 		EA3ED5ADAA5DC1FDB0BD2533 /* CoreBluetooth.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreBluetooth.framework; path = System/Library/Frameworks/CoreBluetooth.framework; sourceTree = SDKROOT; };
+		F0A1B2C3D4E5F60718293A02 /* ru */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = ru; path = ru.lproj/InfoPlist.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -114,6 +116,7 @@
 			isa = PBXGroup;
 			children = (
 				1934C7564E789311F6605A72 /* Info.plist */,
+				F0A1B2C3D4E5F60718293A03 /* InfoPlist.strings */,
 				0813F626C37D7804C9580E65 /* PrivacyInfo.xcprivacy */,
 				32362064E80F2706EC43B0EA /* ratspeak_iOS.entitlements */,
 			);
@@ -232,6 +235,7 @@
 			knownRegions = (
 				Base,
 				en,
+				ru,
 			);
 			mainGroup = 3E5ADD57F392974C14945A13;
 			minimizedProjectReferenceProxies = 1;
@@ -252,6 +256,7 @@
 			files = (
 				3CE461FDA76AB792DA3F1DDF /* Assets.xcassets in Resources */,
 				3C69065B8E97EFD9386FC636 /* LaunchScreen.storyboard in Resources */,
+				F0A1B2C3D4E5F60718293A01 /* InfoPlist.strings in Resources */,
 				09C27D23537F7E8933DC3383 /* PrivacyInfo.xcprivacy in Resources */,
 				2E0F5B881FADDBAB4BB805C6 /* assets in Resources */,
 			);
@@ -293,6 +298,17 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 /* End PBXSourcesBuildPhase section */
+
+/* Begin PBXVariantGroup section */
+		F0A1B2C3D4E5F60718293A03 /* InfoPlist.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				F0A1B2C3D4E5F60718293A02 /* ru */,
+			);
+			name = InfoPlist.strings;
+			sourceTree = "<group>";
+		};
+/* End PBXVariantGroup section */
 
 /* Begin XCBuildConfiguration section */
 		1225E9CBFFFE5AF9286B56FC /* debug */ = {
